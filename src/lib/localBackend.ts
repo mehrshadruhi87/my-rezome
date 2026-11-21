@@ -27,6 +27,7 @@ import {
   mergePlatformSettings,
 } from "../utils/themeSettings";
 import {
+  approveOrUpdateInstructorInSupabase,
   deleteSupabaseNews,
   deleteSupabaseReview,
   fetchAllSupabaseInstructors,
@@ -34,6 +35,7 @@ import {
   fetchAllSupabaseOrders,
   fetchAllSupabaseReviews,
   fetchAllSupabaseUsers,
+  fetchSupabaseInstructorByUserOrEmail,
   fetchSupabaseOrdersByEmail,
   fetchSupabaseReviewsByCourse,
   fetchSupabaseUserByEmail,
@@ -49,7 +51,7 @@ import {
   mergeEnrolledCourses,
   normalizeEnrolledCourses,
   normalizeRole,
-  updateSupabaseInstructorStatus,
+  resolveInstructorApprovalState,
   updateSupabaseNews,
   updateSupabaseOrderStatus,
   updateSupabaseReviewStatus,
@@ -77,9 +79,12 @@ import {
 } from "./supabaseAdminSync";
 import {
   computeCourseRatingStats,
+  deleteSupabaseCourseReview,
   fetchAllSupabaseCourseReviews,
   fetchSupabaseCourseReviewsByCourse,
   insertSupabaseCourseReview,
+  normalizeReviewStatus,
+  updateSupabaseCourseReviewStatus,
 } from "./courseReviews";
 import { dispatchRealtimeUpdate } from "./realtimeSync";
 
@@ -1015,6 +1020,76 @@ RUN npm ci --omit=dev`,
       isPublished: true,
       createdAt: "2026-11-08T14:00:00.000Z",
     },
+    {
+      id: "news_seed_4",
+      title: "الگوهای عملی React 19 Actions و فرم‌های بدون تاخیر با Optimistic UI",
+      slug: "react-19-server-actions-patterns",
+      summary:
+        "بررسی عمیق هوک‌های useActionState و useOptimistic برای ساخت فرم‌های فول‌استک سریع و بدون کدهای تکراری.",
+      content:
+        "در React 19 مدیریت تراکنش‌های ناهمزمان و ارسال فرم‌ها استاندارد شده است. ترکیب Server Actions با اعتبارسنجی ساختاریافته و وضعیت خوش‌بینانه باعث می‌شود حجم کدهای مدیریت State نصف شده و تجربه کاربری کاملاً آنی باقی بماند.",
+      category: "توسعه وب",
+      imageUrl: "/src/assets/images/course_nextjs_fullstack_1794952831549.jpg",
+      authorName: "دکتر کیوان نادری",
+      isPublished: true,
+      createdAt: "2026-11-05T10:15:00.000Z",
+    },
+    {
+      id: "news_seed_5",
+      title: "چک‌لیست امنیت API در OWASP 2026: مقابله با آسیب‌پذیری BOLA در میکروسرویس‌ها",
+      slug: "owasp-api-security-2026-checklist",
+      summary:
+        "چرا نقص کنترل دسترسی در سطح شیء همچنان خطرناک‌ترین آسیب‌پذیری API است و چگونه با RLS جلوی نشت داده را بگیریم.",
+      content:
+        "گزارش‌های امنیتی نشان می‌دهد خطاهای احراز دسترسی از آسیب‌پذیری‌های تزریق کد پیشی گرفته‌اند. اعمال سیاست‌های Row Level Security در لایه دیتابیس در کنار توکن‌های محدودشده، بخش بزرگی از تهدیدات را به‌صورت ساختاری حذف می‌کند.",
+      category: "امنیت سایبری",
+      imageUrl: "/src/assets/images/course_cybersecurity_1794952833679.jpg",
+      authorName: "مهندس سهراب کاظمی",
+      isPublished: true,
+      createdAt: "2026-11-02T16:45:00.000Z",
+    },
+    {
+      id: "news_seed_6",
+      title: "مهاجرت از Ingress کلاسیک به Kubernetes Gateway API در کلاسترهای پرترافیک",
+      slug: "kubernetes-gateway-api-migration",
+      summary:
+        "تقسیم ترافیک مبتنی بر نقش، انتشار Canary و مدیریت یکپارچه گواهی TLS با استاندارد جدید Gateway API.",
+      content:
+        "تیم‌های DevOps و مهندسی پلتفرم در حال جایگزینی انوتیشن‌های پراکنده Ingress با Gateway API هستند. با پشتیبانی بومی از توزیع وزن ترافیک، استقرارهای بدون قطعی (Zero-Downtime) با اطمینان بسیار بیشتری انجام می‌شوند.",
+      category: "دواپس و کلود",
+      imageUrl: "/src/assets/images/course_devops_k8s_1794952834411.jpg",
+      authorName: "مهندس نیما شریفی",
+      isPublished: true,
+      createdAt: "2026-10-29T09:20:00.000Z",
+    },
+    {
+      id: "news_seed_7",
+      title: "جستجوی ترکیبی برداری و متنی در PostgreSQL با pgvector و الگوریتم RRF",
+      slug: "postgresql-pgvector-hybrid-search",
+      summary:
+        "چگونه دقت سیستم‌های RAG سازمانی را بدون راه‌اندازی دیتابیس برداری جداگانه به حداکثر برسانیم.",
+      content:
+        "ترکیب ایندکس‌های HNSW در افزونه pgvector با جستجوی تمام‌متن بومی PostgreSQL از طریق Reciprocal Rank Fusion، دقت بازیابی اسناد فارسی و انگلیسی را به‌شکل چشمگیری افزایش می‌دهد.",
+      category: "هوش مصنوعی",
+      imageUrl: "/src/assets/images/course_ai_llm_1794952832798.jpg",
+      authorName: "دکتر امیرحسین فرهادی",
+      isPublished: true,
+      createdAt: "2026-10-24T13:10:00.000Z",
+    },
+    {
+      id: "news_seed_8",
+      title: "اجرای بومی TypeScript در Node.js: بنچمارک‌ها، محدودیت‌ها و ابزارهای پروداکشن",
+      slug: "nodejs-native-typescript-runtime",
+      summary:
+        "حذف خودکار تایپ‌ها در هسته Node.js چه تغییری در سرعت اسکریپت‌ها، تست‌های خودکار و سرویس‌های بک‌اند ایجاد می‌کند.",
+      content:
+        "پشتیبانی مستقیم Node.js از اجرای فایل‌های TypeScript پیچیدگی ابزارهای بیلد را برای میکروسرویس‌ها و تست‌های node:test به‌حداقل رسانده است و راه‌اندازی پروژه‌های تیمی را بسیار سریع‌تر می‌کند.",
+      category: "بک‌اند",
+      imageUrl: "/src/assets/images/course_nestjs_backend_1794952833158.jpg",
+      authorName: "مهندس پویا رستمی",
+      isPublished: true,
+      createdAt: "2026-10-19T11:00:00.000Z",
+    },
   ];
 
   return {
@@ -1080,6 +1155,13 @@ function migrateSchemaExtensions(db: DatabaseSchema): boolean {
   if (!Array.isArray(db.news)) {
     db.news = seed.news;
     changed = true;
+  } else {
+    for (const seedItem of seed.news) {
+      if (!db.news.some((n) => n.id === seedItem.id || n.slug === seedItem.slug)) {
+        db.news.push(seedItem);
+        changed = true;
+      }
+    }
   }
   if (!Array.isArray(db.contentSubmissions)) {
     db.contentSubmissions = [];
@@ -1639,6 +1721,63 @@ function syncSupabaseUserRowIntoDb(
   return { user: syncedUser, enrolledCourseIds };
 }
 
+let activeAppSessionUser: PublicUser | null = null;
+
+export function setActiveAppSessionUser(user: PublicUser | null): void {
+  activeAppSessionUser = user;
+}
+
+export function readCachedAppSessionUser(
+  storage: StorageAdapter = getDefaultStorage()
+): { user: PublicUser; enrolledCourseIds: string[] } | null {
+  const cached = readCachedSessionUser(storage);
+  if (!cached || !cached.id || !cached.email) return null;
+  const db = readLocalDb(storage);
+  const fromDb = db.users.find(
+    (u) => u.id === cached.id || u.email.toLowerCase() === cached.email.toLowerCase()
+  );
+  if (fromDb) {
+    return {
+      user: toPublicUser(fromDb),
+      enrolledCourseIds: mergeEnrolledCourses(
+        cached.enrolledCourseIds,
+        db.enrollments.filter((e) => e.userId === fromDb.id).map((e) => e.courseId)
+      ),
+    };
+  }
+  return {
+    user: {
+      id: cached.id,
+      name: cached.name,
+      email: cached.email,
+      role: cached.role,
+      phone: null,
+      bio: null,
+      isEmailVerified: true,
+      isActive: true,
+      createdAt: cached.createdAt,
+    },
+    enrolledCourseIds: cached.enrolledCourseIds ?? [],
+  };
+}
+
+function publicUserToDbUser(u: PublicUser): DbUser {
+  return {
+    id: u.id,
+    name: u.name,
+    email: u.email.toLowerCase().trim(),
+    passwordHash: "",
+    role: u.role,
+    phone: u.phone ?? null,
+    bio: u.bio ?? null,
+    avatarUrl: u.avatarUrl ?? null,
+    isActive: u.isActive !== false,
+    isEmailVerified: u.isEmailVerified !== false,
+    instructorStatus: u.instructorStatus ?? undefined,
+    createdAt: u.createdAt || new Date().toISOString(),
+  };
+}
+
 function getAuthenticatedUser(
   db: DatabaseSchema,
   storage: StorageAdapter,
@@ -1647,25 +1786,71 @@ function getAuthenticatedUser(
   const authHeader = headers?.Authorization ?? headers?.authorization;
   const token = authHeader || storage.getItem(AUTH_TOKEN_KEY);
   const userId = parseLocalTokenUserId(token);
-  if (!userId) return null;
-  const fromDb = db.users.find((u) => u.id === userId);
-  if (fromDb) return fromDb;
 
-  const cached = readCachedSessionUser(storage);
-  if (cached && cached.id === userId) {
-    return {
-      id: cached.id,
-      name: cached.name,
-      email: cached.email,
-      passwordHash: "",
-      role: cached.role,
-      phone: null,
-      bio: null,
-      isActive: true,
-      isEmailVerified: true,
-      createdAt: cached.createdAt,
-    };
+  if (userId) {
+    const fromDb = db.users.find((u) => u.id === userId);
+    if (fromDb) return fromDb;
+
+    const cached = readCachedSessionUser(storage);
+    if (cached && cached.id === userId) {
+      return {
+        id: cached.id,
+        name: cached.name,
+        email: cached.email,
+        passwordHash: "",
+        role: cached.role,
+        phone: null,
+        bio: null,
+        isActive: true,
+        isEmailVerified: true,
+        createdAt: cached.createdAt,
+      };
+    }
   }
+
+  // Fallback 1: Active in-memory app session from AuthContext (works even if supabase.auth.getUser() is null)
+  if (activeAppSessionUser && activeAppSessionUser.id) {
+    const existing = db.users.find(
+      (u) =>
+        u.id === activeAppSessionUser!.id ||
+        u.email.toLowerCase() === activeAppSessionUser!.email.toLowerCase()
+    );
+    if (existing) {
+      return {
+        ...existing,
+        role: activeAppSessionUser.role || existing.role,
+        instructorStatus:
+          activeAppSessionUser.instructorStatus ?? existing.instructorStatus,
+      };
+    }
+    return publicUserToDbUser(activeAppSessionUser);
+  }
+
+  // Fallback 2: Cached localStorage session user (when no explicit Authorization header was passed)
+  if (!authHeader) {
+    const cached = readCachedSessionUser(storage);
+    if (cached && cached.id) {
+      const existing = db.users.find(
+        (u) =>
+          u.id === cached.id ||
+          u.email.toLowerCase() === cached.email.toLowerCase()
+      );
+      if (existing) return existing;
+      return {
+        id: cached.id,
+        name: cached.name,
+        email: cached.email,
+        passwordHash: "",
+        role: cached.role,
+        phone: null,
+        bio: null,
+        isActive: true,
+        isEmailVerified: true,
+        createdAt: cached.createdAt,
+      };
+    }
+  }
+
   return null;
 }
 
@@ -1679,15 +1864,32 @@ async function resolveLiveAuthenticatedSession(
     return { user: null, enrolledCourseIds: [] };
   }
 
-  const sbRes = localUser.email
-    ? await fetchSupabaseUserByEmail(localUser.email)
-    : await fetchSupabaseUserById(localUser.id);
+  const [sbRes, sbInstRes] = await Promise.all([
+    localUser.email
+      ? fetchSupabaseUserByEmail(localUser.email)
+      : fetchSupabaseUserById(localUser.id),
+    fetchSupabaseInstructorByUserOrEmail(localUser.id, localUser.email),
+  ]);
+
+  const instructorRow = sbInstRes.ok ? sbInstRes.data : null;
 
   if (sbRes.ok && sbRes.data) {
     const { user: synced, enrolledCourseIds } = syncSupabaseUserRowIntoDb(
       db,
       sbRes.data
     );
+    const resolved = resolveInstructorApprovalState({
+      email: synced.email,
+      authMetaRole: synced.role,
+      authMetaStatus: synced.instructorStatus,
+      userRow: sbRes.data,
+      instructorRow,
+      adminEmail: ADMIN_EMAIL,
+    });
+    synced.role = resolved.role;
+    if (resolved.instructorStatus) {
+      synced.instructorStatus = resolved.instructorStatus;
+    }
     const localEnrolled = db.enrollments
       .filter((e) => e.userId === synced.id)
       .map((e) => e.courseId);
@@ -1695,6 +1897,21 @@ async function resolveLiveAuthenticatedSession(
     writeLocalDb(db, storage);
     writeCachedSessionUser(storage, toPublicUser(synced), mergedEnrolled);
     return { user: synced, enrolledCourseIds: mergedEnrolled };
+  }
+
+  if (instructorRow) {
+    const resolved = resolveInstructorApprovalState({
+      email: localUser.email,
+      authMetaRole: localUser.role,
+      authMetaStatus: localUser.instructorStatus,
+      instructorRow,
+      adminEmail: ADMIN_EMAIL,
+    });
+    localUser.role = resolved.role;
+    if (resolved.instructorStatus) {
+      localUser.instructorStatus = resolved.instructorStatus;
+    }
+    writeLocalDb(db, storage);
   }
 
   const cached = readCachedSessionUser(storage);
@@ -1726,7 +1943,9 @@ function requireAdminUser(
   headers?: Record<string, string>
 ): DbUser {
   const user = requireUser(db, storage, headers);
-  if (user.role !== "ADMIN" || user.email.toLowerCase() !== ADMIN_EMAIL) {
+  const isAdmin =
+    user.role === "ADMIN" || user.email.toLowerCase() === ADMIN_EMAIL;
+  if (!isAdmin) {
     throw new LocalApiError("دسترسی محدود به مدیر سیستم است.", 403);
   }
   return user;
@@ -1738,7 +1957,7 @@ function requireAdminOrApprovedInstructor(
   headers?: Record<string, string>
 ): DbUser {
   const user = requireUser(db, storage, headers);
-  if (user.role === "ADMIN" && user.email.toLowerCase() === ADMIN_EMAIL) {
+  if (user.role === "ADMIN" || user.email.toLowerCase() === ADMIN_EMAIL) {
     return user;
   }
   const app = db.instructors.find(
@@ -2412,6 +2631,11 @@ export async function dispatchLocalApiRequest<T>(
         ? "ADMIN"
         : currentUser.role;
 
+    const isAdminAuthor = authorRole === "ADMIN";
+    const initialStatus: "PENDING" | "APPROVED" = isAdminAuthor
+      ? "APPROVED"
+      : "PENDING";
+
     const review: DbReview = {
       id: reviewId,
       courseId: db.courses[courseIdx].id,
@@ -2420,7 +2644,7 @@ export async function dispatchLocalApiRequest<T>(
       authorRole,
       rating: numericRating,
       comment: String(comment).trim(),
-      status: "APPROVED",
+      status: initialStatus,
       createdAt,
     };
 
@@ -2432,7 +2656,7 @@ export async function dispatchLocalApiRequest<T>(
       author_role: authorRole,
       rating: numericRating,
       comment: review.comment,
-      status: "APPROVED",
+      status: initialStatus.toLowerCase(),
       created_at: createdAt,
     });
 
@@ -2498,7 +2722,7 @@ export async function dispatchLocalApiRequest<T>(
       .filter(
         (r) =>
           r.courseId === course.id &&
-          (r.status ?? "APPROVED") !== "REJECTED"
+          normalizeReviewStatus(r.status) === "APPROVED"
       )
       .sort(
         (a, b) =>
@@ -2539,6 +2763,28 @@ export async function dispatchLocalApiRequest<T>(
 
   // --- COUPONS & CHECKOUT ---
   if (method === "POST" && pathname === "/api/coupons/validate") {
+    // Sync latest discount codes & settings live from Supabase before validating
+    const [remoteCoupons, remoteSettings] = await Promise.all([
+      fetchAllSupabaseDiscountCodes(),
+      fetchSupabaseSiteSettings(),
+    ]);
+    if (remoteSettings.ok && remoteSettings.data) {
+      db.settings = mergePlatformSettings({
+        ...db.settings,
+        ...remoteSettings.data,
+      });
+    }
+    if (remoteCoupons.ok) {
+      const mergedByCode = new Map(
+        db.discountCodes.map((d) => [d.code.toUpperCase(), d])
+      );
+      for (const rc of remoteCoupons.data) {
+        mergedByCode.set(rc.code.toUpperCase(), rc);
+      }
+      db.discountCodes = Array.from(mergedByCode.values());
+      writeLocalDb(db, storage);
+    }
+
     if (!mergePlatformSettings(db.settings).allowCoupons) {
       throw new LocalApiError(
         "استفاده از کد تخفیف در حال حاضر توسط مدیریت غیرفعال شده است.",
@@ -2756,8 +3002,19 @@ export async function dispatchLocalApiRequest<T>(
       });
     }
 
+    if (order.couponCode) {
+      const cIdx = db.discountCodes.findIndex(
+        (d) => d.code === order.couponCode
+      );
+      if (cIdx !== -1) {
+        await upsertSupabaseDiscountCode(db.discountCodes[cIdx]);
+      }
+    }
+
     writeLocalDb(db, storage);
     writeCachedSessionUser(storage, toPublicUser(currentUser), mergedEnrolled);
+    dispatchRealtimeUpdate("orders", "UPDATE");
+    dispatchRealtimeUpdate("users", "UPDATE");
     return {
       success: true,
       orderNumber: order.orderNumber,
@@ -3059,6 +3316,10 @@ export async function dispatchLocalApiRequest<T>(
     }
 
     writeLocalDb(db, storage);
+    dispatchRealtimeUpdate("courses", "INSERT");
+    if (!isSuperAdmin) {
+      dispatchRealtimeUpdate("content_submissions", "INSERT");
+    }
     return {
       course: serializeCourseSummary(newCourse, db),
       submission,
@@ -3119,6 +3380,10 @@ export async function dispatchLocalApiRequest<T>(
       await upsertSupabaseSubmission(sub);
     }
     writeLocalDb(db, storage);
+    dispatchRealtimeUpdate("courses", "INSERT");
+    if (!isSuperAdmin) {
+      dispatchRealtimeUpdate("content_submissions", "INSERT");
+    }
     return { course: serializeCourseSummary(copy, db) } as T;
   }
 
@@ -3326,6 +3591,10 @@ export async function dispatchLocalApiRequest<T>(
       }
 
       writeLocalDb(db, storage);
+      dispatchRealtimeUpdate("courses", "UPDATE");
+      if (!isSuperAdmin) {
+        dispatchRealtimeUpdate("content_submissions", "INSERT");
+      }
       return {
         course: serializeCourseSummary(db.courses[idx], db),
         submission,
@@ -3345,6 +3614,7 @@ export async function dispatchLocalApiRequest<T>(
       db.enrollments = db.enrollments.filter((e) => e.courseId !== id);
       db.reviews = db.reviews.filter((r) => r.courseId !== id);
       writeLocalDb(db, storage);
+      dispatchRealtimeUpdate("courses", "DELETE");
       return { ok: true } as T;
     }
   }
@@ -3370,6 +3640,7 @@ export async function dispatchLocalApiRequest<T>(
     db.categories.push(cat);
     await upsertSupabaseCategory(cat);
     writeLocalDb(db, storage);
+    dispatchRealtimeUpdate("categories", "INSERT");
     return { category: cat } as T;
   }
 
@@ -3393,12 +3664,14 @@ export async function dispatchLocalApiRequest<T>(
       };
       await upsertSupabaseCategory(db.categories[idx]);
       writeLocalDb(db, storage);
+      dispatchRealtimeUpdate("categories", "UPDATE");
       return { category: db.categories[idx] } as T;
     }
     if (method === "DELETE") {
       await deleteSupabaseCategory(id);
       db.categories = db.categories.filter((c) => c.id !== id);
       writeLocalDb(db, storage);
+      dispatchRealtimeUpdate("categories", "DELETE");
       return { ok: true } as T;
     }
   }
@@ -3434,6 +3707,8 @@ export async function dispatchLocalApiRequest<T>(
     db.discountCodes.unshift(coupon);
     await upsertSupabaseDiscountCode(coupon);
     writeLocalDb(db, storage);
+    dispatchRealtimeUpdate("discount_codes", "INSERT");
+    dispatchRealtimeUpdate("promo_codes", "INSERT");
     return { coupon } as T;
   }
 
@@ -3447,12 +3722,16 @@ export async function dispatchLocalApiRequest<T>(
       db.discountCodes[idx].isActive = Boolean(body?.isActive);
       await upsertSupabaseDiscountCode(db.discountCodes[idx]);
       writeLocalDb(db, storage);
+      dispatchRealtimeUpdate("discount_codes", "UPDATE");
+      dispatchRealtimeUpdate("promo_codes", "UPDATE");
       return { coupon: db.discountCodes[idx] } as T;
     }
     if (method === "DELETE") {
       await deleteSupabaseDiscountCode(id);
       db.discountCodes = db.discountCodes.filter((d) => d.id !== id);
       writeLocalDb(db, storage);
+      dispatchRealtimeUpdate("discount_codes", "DELETE");
+      dispatchRealtimeUpdate("promo_codes", "DELETE");
       return { ok: true } as T;
     }
   }
@@ -3642,27 +3921,37 @@ export async function dispatchLocalApiRequest<T>(
 
   if (method === "GET" && pathname === "/api/admin/reviews") {
     requireAdminUser(db, storage, headers);
-    const sbRevRes = await fetchAllSupabaseReviews();
-    if (sbRevRes.ok && sbRevRes.data.length > 0) {
-      const reviews = sbRevRes.data.map((r) => {
-        const c = db.courses.find((crs) => crs.id === r.course_id);
-        return {
-          id: String(r.id),
-          courseId: String(r.course_id),
-          userId: String(r.user_id),
-          userName: String(r.user_name || "دانشجو"),
-          authorRole: normalizeRole(r.author_role),
-          rating: Number(r.rating) || 5,
-          comment: String(r.comment || ""),
-          status: (r.status || "APPROVED") as
-            | "PENDING"
-            | "APPROVED"
-            | "REJECTED",
-          courseTitle: c?.title ?? "دوره",
-          createdAt: r.created_at || new Date().toISOString(),
-        };
-      });
-      return { reviews } as T;
+    const sbCourseRev = await fetchAllSupabaseCourseReviews();
+    if (sbCourseRev.ok && sbCourseRev.data.length > 0) {
+      for (const remoteRev of sbCourseRev.data) {
+        const idx = db.reviews.findIndex((r) => r.id === remoteRev.id);
+        if (idx !== -1) {
+          db.reviews[idx] = { ...db.reviews[idx], ...remoteRev };
+        } else {
+          db.reviews.unshift(remoteRev);
+        }
+      }
+      writeLocalDb(db, storage);
+    } else {
+      const sbRevRes = await fetchAllSupabaseReviews();
+      if (sbRevRes.ok && sbRevRes.data.length > 0) {
+        const reviews = sbRevRes.data.map((r) => {
+          const c = db.courses.find((crs) => crs.id === r.course_id);
+          return {
+            id: String(r.id),
+            courseId: String(r.course_id),
+            userId: String(r.user_id),
+            userName: String(r.user_name || "دانشجو"),
+            authorRole: normalizeRole(r.author_role),
+            rating: Number(r.rating) || 5,
+            comment: String(r.comment || ""),
+            status: normalizeReviewStatus(r.status),
+            courseTitle: c?.title ?? "دوره",
+            createdAt: r.created_at || new Date().toISOString(),
+          };
+        });
+        return { reviews } as T;
+      }
     }
 
     const reviews = [...db.reviews]
@@ -3675,7 +3964,7 @@ export async function dispatchLocalApiRequest<T>(
         const c = db.courses.find((crs) => crs.id === r.courseId);
         return {
           ...r,
-          status: r.status ?? "APPROVED",
+          status: normalizeReviewStatus(r.status),
           userName: r.userName ?? u?.name ?? "دانشجو",
           authorRole: r.authorRole ?? u?.role ?? "STUDENT",
           courseTitle: c?.title ?? "دوره",
@@ -3690,14 +3979,22 @@ export async function dispatchLocalApiRequest<T>(
   if (method === "PATCH" && adminReviewModMatch) {
     requireAdminUser(db, storage, headers);
     const id = decodeURIComponent(adminReviewModMatch[1]);
-    const nextStatus = body?.status ?? "APPROVED";
+    const nextStatus = normalizeReviewStatus(body?.status ?? "APPROVED");
+    await updateSupabaseCourseReviewStatus(id, nextStatus);
     await updateSupabaseReviewStatus(id, nextStatus);
     const idx = db.reviews.findIndex((r) => r.id === id);
     if (idx !== -1) {
       db.reviews[idx].status = nextStatus;
+      const cIdx = db.courses.findIndex((c) => c.id === db.reviews[idx].courseId);
+      if (cIdx !== -1) {
+        const stats = computeCourseRatingStats(db.reviews, db.courses[cIdx].id);
+        db.courses[cIdx].rating = stats.averageRating ?? 0;
+      }
       writeLocalDb(db, storage);
+      dispatchRealtimeUpdate("course_reviews", "UPDATE");
       return { review: db.reviews[idx] } as T;
     }
+    dispatchRealtimeUpdate("course_reviews", "UPDATE");
     return { review: { id, status: nextStatus } } as T;
   }
 
@@ -3705,9 +4002,19 @@ export async function dispatchLocalApiRequest<T>(
   if (method === "DELETE" && deleteReviewMatch) {
     requireUser(db, storage, headers);
     const id = decodeURIComponent(deleteReviewMatch[1]);
+    await deleteSupabaseCourseReview(id);
     await deleteSupabaseReview(id);
+    const target = db.reviews.find((r) => r.id === id);
     db.reviews = db.reviews.filter((r) => r.id !== id);
+    if (target) {
+      const cIdx = db.courses.findIndex((c) => c.id === target.courseId);
+      if (cIdx !== -1) {
+        const stats = computeCourseRatingStats(db.reviews, db.courses[cIdx].id);
+        db.courses[cIdx].rating = stats.averageRating ?? 0;
+      }
+    }
     writeLocalDb(db, storage);
+    dispatchRealtimeUpdate("course_reviews", "DELETE");
     return { ok: true } as T;
   }
 
@@ -3752,10 +4059,9 @@ export async function dispatchLocalApiRequest<T>(
         ? String(body?.rejectionReason ?? "").trim() || null
         : null;
 
-    await updateSupabaseInstructorStatus(id, nextStatus, rejectionReason);
     const idx = db.instructors.findIndex((i) => i.id === id);
     let targetEmail = String(body?.email || "").toLowerCase().trim();
-    let targetUserId = String(body?.userId || "");
+    let targetUserId = String(body?.userId || "").trim();
 
     if (idx !== -1) {
       db.instructors[idx].status = nextStatus;
@@ -3764,11 +4070,26 @@ export async function dispatchLocalApiRequest<T>(
       targetUserId = targetUserId || db.instructors[idx].userId;
     }
 
+    // Simultaneously update BOTH `instructors` (status) AND `users` (role + instructor_status) in Supabase
+    const dualSync = await approveOrUpdateInstructorInSupabase({
+      instructorId: id,
+      userId: targetUserId || null,
+      email: targetEmail || null,
+      status: nextStatus,
+      rejectionReason,
+    });
+
+    targetEmail =
+      targetEmail ||
+      String(dualSync.instructor?.email || dualSync.user?.email || "")
+        .toLowerCase()
+        .trim();
+    targetUserId =
+      targetUserId ||
+      String(dualSync.instructor?.user_id || dualSync.user?.id || "").trim();
+
     const nextRole: UserRole =
       nextStatus === "approved" ? "INSTRUCTOR" : "STUDENT";
-    if (targetEmail) {
-      await updateSupabaseUserByEmail(targetEmail, { role: nextRole });
-    }
     const uIdx = db.users.findIndex(
       (u) =>
         (targetUserId && u.id === targetUserId) ||
@@ -3779,11 +4100,33 @@ export async function dispatchLocalApiRequest<T>(
       db.users[uIdx].instructorStatus = nextStatus;
     }
     writeLocalDb(db, storage);
+    dispatchRealtimeUpdate("instructors", "UPDATE", {
+      newRecord: {
+        id,
+        user_id: targetUserId,
+        email: targetEmail,
+        status: nextStatus,
+      },
+    });
+    dispatchRealtimeUpdate("users", "UPDATE", {
+      newRecord: {
+        id: targetUserId,
+        email: targetEmail,
+        role: nextRole,
+        instructor_status: nextStatus,
+      },
+    });
     return {
       instructor:
         idx !== -1
           ? db.instructors[idx]
-          : { id, status: nextStatus, rejectionReason },
+          : {
+              id,
+              userId: targetUserId,
+              email: targetEmail,
+              status: nextStatus,
+              rejectionReason,
+            },
     } as T;
   }
 
@@ -3914,6 +4257,8 @@ export async function dispatchLocalApiRequest<T>(
     }
 
     writeLocalDb(db, storage);
+    dispatchRealtimeUpdate("courses", "UPDATE");
+    dispatchRealtimeUpdate("content_submissions", "UPDATE");
     return {
       submission: updatedSubmission,
       course: updatedCourse,
@@ -4017,6 +4362,7 @@ export async function dispatchLocalApiRequest<T>(
 
     db.news.unshift(article);
     writeLocalDb(db, storage);
+    dispatchRealtimeUpdate("news", "INSERT");
     return { article } as T;
   }
 
@@ -4074,12 +4420,14 @@ export async function dispatchLocalApiRequest<T>(
         db.news[idx] = updated;
         writeLocalDb(db, storage);
       }
+      dispatchRealtimeUpdate("news", "UPDATE");
       return { article: updated } as T;
     }
     if (method === "DELETE") {
       await deleteSupabaseNews(id);
       db.news = db.news.filter((n) => n.id !== id);
       writeLocalDb(db, storage);
+      dispatchRealtimeUpdate("news", "DELETE");
       return { ok: true } as T;
     }
   }
@@ -4137,6 +4485,9 @@ export async function dispatchLocalApiRequest<T>(
     db.settings = merged;
     await saveSupabaseSiteSettings(merged);
     writeLocalDb(db, storage);
+    dispatchRealtimeUpdate("site_settings", "UPDATE", {
+      newRecord: { id: 1, data: merged },
+    });
     return { settings: merged } as T;
   }
 
@@ -4145,6 +4496,9 @@ export async function dispatchLocalApiRequest<T>(
     db.settings = { ...DEFAULT_PLATFORM_SETTINGS };
     await saveSupabaseSiteSettings(db.settings);
     writeLocalDb(db, storage);
+    dispatchRealtimeUpdate("site_settings", "UPDATE", {
+      newRecord: { id: 1, data: db.settings },
+    });
     return { settings: db.settings } as T;
   }
 

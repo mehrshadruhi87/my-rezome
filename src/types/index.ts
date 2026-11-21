@@ -236,8 +236,22 @@ export type SiteFontId =
 
 export type RadiusPresetId = "sharp" | "default" | "rounded";
 
+export interface GraduateItem {
+  id: string;
+  fullName: string;
+  roleTitle: string;
+  testimonial: string;
+  avatarInitial: string;
+  avatarUrl?: string;
+  company?: string;
+  isPublished: boolean;
+  sortOrder: number;
+  createdAt: string;
+}
+
 export interface PlatformSettings {
   themePalette: ThemePaletteId;
+  defaultPalette: ThemePaletteId;
   fontFamily: SiteFontId;
   baseFontSize: number;
   headingScale: number;
@@ -253,14 +267,41 @@ export interface PlatformSettings {
   heroKicker: string;
   heroTitle: string;
   heroSubtitle: string;
+  heroSearchPlaceholder: string;
+  heroCtaCodeLab: string;
+  heroCtaChallenges: string;
+  heroCtaAllCourses: string;
+  heroTrust1Title: string;
+  heroTrust1Desc: string;
+  heroTrust2Title: string;
+  heroTrust2Desc: string;
+  heroTrust3Title: string;
+  heroTrust3Desc: string;
   featuredCoursesLimit: number;
+
+  coursesSectionTitle: string;
+  coursesSectionSubtitle: string;
+  departmentsSectionTitle: string;
+  departmentsSectionSubtitle: string;
+  roadmapsSectionTitle: string;
+  roadmapsSectionSubtitle: string;
+  challengesSectionTitle: string;
+  challengesSectionSubtitle: string;
+  newsSectionTitle: string;
+  newsSectionSubtitle: string;
+  graduatesSectionTitle: string;
+  graduatesSectionSubtitle: string;
 
   showAnnouncementBar: boolean;
   announcementText: string;
   announcementLink: string;
 
+  showHeroTrustCards: boolean;
+  showFeaturedCoursesSection: boolean;
   showCategoriesSection: boolean;
   showRoadmapsSection: boolean;
+  showChallengesSection: boolean;
+  showNewsSection: boolean;
   showTestimonialsSection: boolean;
   showTrustBadges: boolean;
 

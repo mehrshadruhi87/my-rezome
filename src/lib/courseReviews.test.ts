@@ -30,7 +30,7 @@ test("computeCourseRatingStats returns null average and 0 count when no reviews 
   assert.equal(stats.reviewCount, 0);
 });
 
-test("computeCourseRatingStats averages approved ratings to 1 decimal and ignores REJECTED", () => {
+test("computeCourseRatingStats averages approved ratings to 1 decimal and ignores PENDING and REJECTED", () => {
   const reviews: ReviewItem[] = [
     {
       id: "r1",
@@ -56,11 +56,21 @@ test("computeCourseRatingStats averages approved ratings to 1 decimal and ignore
       id: "r3",
       courseId: "crs_1",
       userId: "u3",
+      userName: "Pending Student",
+      rating: 1,
+      comment: "Awaiting moderation",
+      status: "PENDING",
+      createdAt: "2026-01-03T00:00:00Z",
+    },
+    {
+      id: "r4",
+      courseId: "crs_1",
+      userId: "u4",
       userName: "Spam",
       rating: 1,
       comment: "Bad",
       status: "REJECTED",
-      createdAt: "2026-01-03T00:00:00Z",
+      createdAt: "2026-01-04T00:00:00Z",
     },
   ];
   const stats = computeCourseRatingStats(reviews, "crs_1");
@@ -170,9 +180,15 @@ test("EN localization produces zero Persian characters across courses, categorie
     assert.equal(PERSIAN_CHAR_RE.test(enCh.displayDifficulty), false, ch.id);
   }
 
-  const enRank = localizeRankInfo(getRankInfo(0), "en");
-  assert.equal(PERSIAN_CHAR_RE.test(enRank.title), false);
-  assert.equal(PERSIAN_CHAR_RE.test(enRank.nextRankTitle), false);
+  for (const xpTier of [0, 250, 600, 1000]) {
+    const enRank = localizeRankInfo(getRankInfo(xpTier), "en");
+    assert.equal(PERSIAN_CHAR_RE.test(enRank.title), false, `xp=${xpTier} title`);
+    assert.equal(
+      PERSIAN_CHAR_RE.test(enRank.nextRankTitle),
+      false,
+      `xp=${xpTier} nextRank`
+    );
+  }
 
   for (const item of MARQUEE_ITEMS_BY_LANG.en) {
     assert.equal(PERSIAN_CHAR_RE.test(item), false);

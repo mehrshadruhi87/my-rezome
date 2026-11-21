@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 import {
   ACCENT_THEMES,
   DEFAULT_USER_PREFERENCES,
+  USER_CUSTOM_THEME_OVERRIDE_KEY,
   USER_PREFS_STORAGE_KEY,
   getMotionConfigValues,
+  hasUserCustomThemeOverride,
   loadUserPreferences,
   sanitizeUserPreferences,
   saveUserPreferences,
+  setUserCustomThemeOverride,
 } from "./userPreferences";
 
 test("sanitizeUserPreferences falls back safely on invalid values", () => {
@@ -86,4 +89,26 @@ test("accent themes and motion configs expose all required options", () => {
   assert.ok(ACCENT_THEMES.cyber_orange.cssVars["--accent-500"]);
   assert.equal(getMotionConfigValues("off").durationMultiplier, 0);
   assert.equal(getMotionConfigValues("fast").particleSpeed, 1.75);
+});
+
+test("user_custom_theme_override flag toggles cleanly without interfering with defaults", () => {
+  const store = new Map<string, string>();
+  const mockStorage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+  };
+
+  assert.equal(hasUserCustomThemeOverride(mockStorage), false);
+  setUserCustomThemeOverride(true, mockStorage);
+  assert.equal(store.get(USER_CUSTOM_THEME_OVERRIDE_KEY), "true");
+  assert.equal(hasUserCustomThemeOverride(mockStorage), true);
+
+  setUserCustomThemeOverride(false, mockStorage);
+  assert.equal(store.has(USER_CUSTOM_THEME_OVERRIDE_KEY), false);
+  assert.equal(hasUserCustomThemeOverride(mockStorage), false);
 });

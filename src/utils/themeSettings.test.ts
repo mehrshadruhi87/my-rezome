@@ -60,3 +60,34 @@ test("getThemePalette and getSiteFont resolve matching definitions", () => {
   assert.equal(getThemePalette("cyan_ocean").id, "cyan_ocean");
   assert.equal(getSiteFont("readex_pro").id, "readex_pro");
 });
+
+test("all 5 admin palettes include full accent CSS tokens and defaultPalette syncs in mergePlatformSettings", () => {
+  for (const palette of THEME_PALETTES) {
+    assert.ok(palette.cssVars["--accent-primary"].startsWith("#"));
+    assert.ok(palette.cssVars["--accent-500"].startsWith("#"));
+    assert.ok(palette.cssVars["--accent-rgb"].split(" ").length === 3);
+    assert.ok(palette.cssVars["--accent-secondary-rgb"].split(" ").length === 3);
+  }
+
+  const merged = mergePlatformSettings({
+    defaultPalette: "rose_midnight",
+    heroCtaCodeLab: "آزمایشگاه ویژه",
+    heroSearchPlaceholder: "جستجوی هوشمند...",
+    heroTrust1Title: "تضمین کیفیت",
+    coursesSectionTitle: "دوره‌های منتخب ۱۴۰۵",
+    graduatesSectionTitle: "ستاره‌های کدآکادمی",
+    showHeroTrustCards: false,
+    showNewsSection: false,
+  });
+
+  assert.equal(merged.defaultPalette, "rose_midnight");
+  assert.equal(merged.themePalette, "rose_midnight");
+  assert.equal(merged.heroCtaCodeLab, "آزمایشگاه ویژه");
+  assert.equal(merged.heroSearchPlaceholder, "جستجوی هوشمند...");
+  assert.equal(merged.heroTrust1Title, "تضمین کیفیت");
+  assert.equal(merged.coursesSectionTitle, "دوره‌های منتخب ۱۴۰۵");
+  assert.equal(merged.graduatesSectionTitle, "ستاره‌های کدآکادمی");
+  assert.equal(merged.showHeroTrustCards, false);
+  assert.equal(merged.showNewsSection, false);
+  assert.equal(merged.showFeaturedCoursesSection, true);
+});

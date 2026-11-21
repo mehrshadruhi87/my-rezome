@@ -87,15 +87,34 @@ export function AdminSettingsTab() {
     committedRef.current = savedSnapshot;
   }, [savedSnapshot]);
 
-  // Sync live preview whenever draft changes without calling parent setState inside updater
+  // Keep snapshot and clean draft synced if another admin tab saves site_settings in real time
   useEffect(() => {
-    previewSettings(draft);
-  }, [draft, previewSettings]);
+    const clean = JSON.stringify(draft) === JSON.stringify(savedSnapshot);
+    if (JSON.stringify(settings) !== JSON.stringify(savedSnapshot)) {
+      committedRef.current = settings;
+      setSavedSnapshot(settings);
+      if (clean) {
+        setDraft(settings);
+      }
+    }
+  }, [settings]);
+
+  // Sync live preview whenever draft changes (only forcePreview when dirty so initial tab open respects visitor preference)
+  const isDirty = JSON.stringify(draft) !== JSON.stringify(savedSnapshot);
+
+  useEffect(() => {
+    if (isDirty) {
+      previewSettings(draft, true);
+    }
+  }, [draft, isDirty, previewSettings]);
 
   // Restore saved settings if user navigates away with unsaved preview
   useEffect(() => {
     return () => {
-      previewSettings(committedRef.current);
+      if (typeof document !== "undefined") {
+        delete document.documentElement.dataset.themeSource;
+      }
+      previewSettings(committedRef.current, false);
     };
   }, [previewSettings]);
 
@@ -103,22 +122,34 @@ export function AdminSettingsTab() {
     key: K,
     value: PlatformSettings[K]
   ) => {
-    setDraft((prev) => ({ ...prev, [key]: value }));
+    setDraft((prev) => {
+      if (key === "themePalette" || key === "defaultPalette") {
+        const pal = value as PlatformSettings["themePalette"];
+        return { ...prev, themePalette: pal, defaultPalette: pal };
+      }
+      return { ...prev, [key]: value };
+    });
   };
-
-  const isDirty = JSON.stringify(draft) !== JSON.stringify(savedSnapshot);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     try {
+      const payloadToSave: PlatformSettings = {
+        ...draft,
+        defaultPalette: draft.defaultPalette ?? draft.themePalette,
+        themePalette: draft.defaultPalette ?? draft.themePalette,
+      };
       const res = await apiRequest<{ settings: PlatformSettings }>(
         "/api/admin/settings",
         {
           method: "PUT",
-          body: JSON.stringify(draft),
+          body: JSON.stringify(payloadToSave),
         }
       );
+      if (typeof document !== "undefined") {
+        delete document.documentElement.dataset.themeSource;
+      }
       committedRef.current = res.settings;
       setSavedSnapshot(res.settings);
       setDraft(res.settings);
@@ -132,8 +163,11 @@ export function AdminSettingsTab() {
   };
 
   const handleDiscard = () => {
+    if (typeof document !== "undefined") {
+      delete document.documentElement.dataset.themeSource;
+    }
     setDraft(savedSnapshot);
-    previewSettings(savedSnapshot);
+    previewSettings(savedSnapshot, false);
     toast.info("پیش‌نمایش لغو شد و تنظیمات ذخیره‌شده بازگردانی گردید.");
   };
 
@@ -226,13 +260,15 @@ export function AdminSettingsTab() {
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           {THEME_PALETTES.map((palette) => {
-            const active = draft.themePalette === palette.id;
+            const active =
+              (draft.defaultPalette ?? draft.themePalette) === palette.id;
             return (
               <button
                 key={palette.id}
                 type="button"
+                data-testid={`admin-palette-${palette.id}`}
                 aria-pressed={active}
-                onClick={() => updateDraft("themePalette", palette.id)}
+                onClick={() => updateDraft("defaultPalette", palette.id)}
                 className={`group flex flex-col justify-between rounded-2xl border p-4 text-right transition-all ${
                   active
                     ? "border-indigo-400 bg-indigo-600/15 ring-2 ring-indigo-500/30"
@@ -704,6 +740,235 @@ export function AdminSettingsTab() {
         </div>
       </section>
 
+      {/* SECTION 3B: HERO CTA BUTTONS, SEARCH & TRUST CARDS */}
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-5">
+        <div className="flex items-center gap-2.5 border-b border-slate-800 pb-4">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600/15 text-indigo-400">
+            <Sparkles className="h-5 w-5" />
+          </div>
+          <div>
+            <h3 className="text-sm font-black text-white">
+              دکمه‌های فراخوان هیرو، جستجو و کارت‌های اعتماد
+            </h3>
+            <p className="text-xs text-slate-400">
+              ویرایش متن ۳ دکمه اصلی هیرو، متن جایگزین نوار جستجو و ۳ کارت ضمانت زیر هیرو
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <label
+              htmlFor="set-hero-cta-codelab"
+              className="block text-xs font-semibold text-slate-300 mb-1"
+            >
+              دکمه ۱ هیرو (آزمایشگاه کد)
+            </label>
+            <input
+              id="set-hero-cta-codelab"
+              type="text"
+              value={draft.heroCtaCodeLab}
+              onChange={(e) => updateDraft("heroCtaCodeLab", e.target.value)}
+              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="set-hero-cta-challenges"
+              className="block text-xs font-semibold text-slate-300 mb-1"
+            >
+              دکمه ۲ هیرو (چالش روزانه)
+            </label>
+            <input
+              id="set-hero-cta-challenges"
+              type="text"
+              value={draft.heroCtaChallenges}
+              onChange={(e) => updateDraft("heroCtaChallenges", e.target.value)}
+              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="set-hero-cta-courses"
+              className="block text-xs font-semibold text-slate-300 mb-1"
+            >
+              دکمه ۳ هیرو (همه دوره‌ها)
+            </label>
+            <input
+              id="set-hero-cta-courses"
+              type="text"
+              value={draft.heroCtaAllCourses}
+              onChange={(e) => updateDraft("heroCtaAllCourses", e.target.value)}
+              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
+            />
+          </div>
+
+          <div className="sm:col-span-2 lg:col-span-3">
+            <label
+              htmlFor="set-hero-search-placeholder"
+              className="block text-xs font-semibold text-slate-300 mb-1"
+            >
+              متن راهنمای کادر جستجوی هیرو
+            </label>
+            <input
+              id="set-hero-search-placeholder"
+              type="text"
+              value={draft.heroSearchPlaceholder}
+              onChange={(e) =>
+                updateDraft("heroSearchPlaceholder", e.target.value)
+              }
+              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
+            />
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+            <label
+              htmlFor="set-trust-1-title"
+              className="block text-[11px] font-bold text-emerald-400"
+            >
+              کارت اعتماد ۱ (عنوان و توضیح)
+            </label>
+            <input
+              id="set-trust-1-title"
+              type="text"
+              value={draft.heroTrust1Title}
+              onChange={(e) => updateDraft("heroTrust1Title", e.target.value)}
+              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-white"
+            />
+            <input
+              aria-label="توضیح کارت اعتماد ۱"
+              type="text"
+              value={draft.heroTrust1Desc}
+              onChange={(e) => updateDraft("heroTrust1Desc", e.target.value)}
+              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-300"
+            />
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+            <label
+              htmlFor="set-trust-2-title"
+              className="block text-[11px] font-bold text-indigo-400"
+            >
+              کارت اعتماد ۲ (عنوان و توضیح)
+            </label>
+            <input
+              id="set-trust-2-title"
+              type="text"
+              value={draft.heroTrust2Title}
+              onChange={(e) => updateDraft("heroTrust2Title", e.target.value)}
+              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-white"
+            />
+            <input
+              aria-label="توضیح کارت اعتماد ۲"
+              type="text"
+              value={draft.heroTrust2Desc}
+              onChange={(e) => updateDraft("heroTrust2Desc", e.target.value)}
+              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-300"
+            />
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
+            <label
+              htmlFor="set-trust-3-title"
+              className="block text-[11px] font-bold text-amber-400"
+            >
+              کارت اعتماد ۳ (عنوان و توضیح)
+            </label>
+            <input
+              id="set-trust-3-title"
+              type="text"
+              value={draft.heroTrust3Title}
+              onChange={(e) => updateDraft("heroTrust3Title", e.target.value)}
+              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-white"
+            />
+            <input
+              aria-label="توضیح کارت اعتماد ۳"
+              type="text"
+              value={draft.heroTrust3Desc}
+              onChange={(e) => updateDraft("heroTrust3Desc", e.target.value)}
+              className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-300"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 3C: SECTION HEADINGS & SUBTITLES */}
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-5">
+        <div className="flex items-center gap-2.5 border-b border-slate-800 pb-4">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600/15 text-indigo-400">
+            <Type className="h-5 w-5" />
+          </div>
+          <div>
+            <h3 className="text-sm font-black text-white">
+              تیترها و زیرعنوان بخش‌های صفحه اصلی
+            </h3>
+            <p className="text-xs text-slate-400">
+              شخصی‌سازی تیتر و توضیح کوتاه بخش‌های دوره‌ها، دپارتمان‌ها، مسیرهای یادگیری، چالش روزانه، اخبار و فارغ‌التحصیلان
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {[
+            {
+              label: "بخش دوره‌های ویژه",
+              titleKey: "coursesSectionTitle" as const,
+              subKey: "coursesSectionSubtitle" as const,
+            },
+            {
+              label: "بخش دپارتمان‌های تخصصی",
+              titleKey: "departmentsSectionTitle" as const,
+              subKey: "departmentsSectionSubtitle" as const,
+            },
+            {
+              label: "بخش نقشه‌های راه یادگیری",
+              titleKey: "roadmapsSectionTitle" as const,
+              subKey: "roadmapsSectionSubtitle" as const,
+            },
+            {
+              label: "بخش چالش روزانه کدنویسی",
+              titleKey: "challengesSectionTitle" as const,
+              subKey: "challengesSectionSubtitle" as const,
+            },
+            {
+              label: "بخش اخبار برنامه‌نویسی و AI",
+              titleKey: "newsSectionTitle" as const,
+              subKey: "newsSectionSubtitle" as const,
+            },
+            {
+              label: "بخش فارغ‌التحصیلان کدآکادمی",
+              titleKey: "graduatesSectionTitle" as const,
+              subKey: "graduatesSectionSubtitle" as const,
+            },
+          ].map((sec) => (
+            <div
+              key={sec.titleKey}
+              className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5"
+            >
+              <div className="text-[11px] font-bold text-indigo-300">
+                {sec.label}
+              </div>
+              <input
+                type="text"
+                aria-label={`تیتر ${sec.label}`}
+                value={draft[sec.titleKey]}
+                onChange={(e) => updateDraft(sec.titleKey, e.target.value)}
+                className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-white"
+              />
+              <input
+                type="text"
+                aria-label={`زیرعنوان ${sec.label}`}
+                value={draft[sec.subKey]}
+                onChange={(e) => updateDraft(sec.subKey, e.target.value)}
+                className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs text-slate-300"
+              />
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* SECTION 4: FEATURE TOGGLES & DEVELOPER INFO */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
@@ -723,6 +988,20 @@ export function AdminSettingsTab() {
 
           <div className="space-y-3">
             <ToggleRow
+              id="toggle-hero-trust-cards"
+              label="نمایش ۳ کارت ضمانت و اعتماد زیر هیرو"
+              description="کارت‌های ضمانت بازگشت وجه، پشتیبانی منتور و آپدیت مادام‌العمر"
+              checked={draft.showHeroTrustCards}
+              onChange={(v) => updateDraft("showHeroTrustCards", v)}
+            />
+            <ToggleRow
+              id="toggle-featured-courses"
+              label="نمایش بخش دوره‌های ویژه صفحه اصلی"
+              description="نمایش شبکه دوره‌های برتر و محبوب در صفحه نخست"
+              checked={draft.showFeaturedCoursesSection}
+              onChange={(v) => updateDraft("showFeaturedCoursesSection", v)}
+            />
+            <ToggleRow
               id="toggle-categories"
               label="نمایش دپارتمان‌های تخصصی"
               description="باکس دسته‌بندی‌های برنامه‌نویسی در صفحه اصلی"
@@ -737,8 +1016,22 @@ export function AdminSettingsTab() {
               onChange={(v) => updateDraft("showRoadmapsSection", v)}
             />
             <ToggleRow
+              id="toggle-challenges"
+              label="نمایش چالش روزانه کدنویسی"
+              description="بخش حل مسئله الگوریتمی و امتیاز XP در صفحه اصلی"
+              checked={draft.showChallengesSection}
+              onChange={(v) => updateDraft("showChallengesSection", v)}
+            />
+            <ToggleRow
+              id="toggle-news"
+              label="نمایش بخش اخبار برنامه‌نویسی و AI"
+              description="کارت‌های تازه‌ترین اخبار فناوری در صفحه اصلی"
+              checked={draft.showNewsSection}
+              onChange={(v) => updateDraft("showNewsSection", v)}
+            />
+            <ToggleRow
               id="toggle-testimonials"
-              label="نمایش نظرات فارغ‌التحصیلان"
+              label="نمایش بخش فارغ‌التحصیلان کدآکادمی"
               description="کارت‌های تجربه دانشجویان در پایین صفحه اصلی"
               checked={draft.showTestimonialsSection}
               onChange={(v) => updateDraft("showTestimonialsSection", v)}

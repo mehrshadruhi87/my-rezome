@@ -22,6 +22,15 @@ export interface CourseRatingStats {
   reviewCount: number;
 }
 
+export function normalizeReviewStatus(
+  status?: string | null
+): "PENDING" | "APPROVED" | "REJECTED" {
+  const upper = String(status || "APPROVED").trim().toUpperCase();
+  if (upper === "PENDING") return "PENDING";
+  if (upper === "REJECTED") return "REJECTED";
+  return "APPROVED";
+}
+
 export function computeCourseRatingStats(
   reviews: Array<{
     courseId: string;
@@ -33,7 +42,7 @@ export function computeCourseRatingStats(
   const valid = reviews.filter(
     (r) =>
       r.courseId === courseId &&
-      r.status !== "REJECTED" &&
+      normalizeReviewStatus(r.status) === "APPROVED" &&
       typeof r.rating === "number" &&
       Number.isFinite(r.rating) &&
       r.rating >= 1 &&
@@ -67,10 +76,7 @@ export function mapCourseReviewRowToItem(row: CourseReviewRow): ReviewItem {
     authorRole,
     rating: Math.min(5, Math.max(1, Number(row.rating) || 5)),
     comment: String(row.comment || ""),
-    status:
-      row.status === "PENDING" || row.status === "REJECTED"
-        ? row.status
-        : "APPROVED",
+    status: normalizeReviewStatus(row.status),
     createdAt: row.created_at || new Date().toISOString(),
   };
 }
@@ -204,14 +210,19 @@ export async function insertSupabaseCourseReview(
   const client = getSupabaseClient();
   if (!client) return { ok: false };
 
+  const normalizedStatus = normalizeReviewStatus(row.status);
+  const statusForDb = normalizedStatus.toLowerCase();
+
   try {
     const { error } = await client.from("course_reviews").insert({
       id: row.id,
       course_id: row.course_id,
       user_id: row.user_id,
       user_name: row.user_name,
+      author_role: row.author_role || "STUDENT",
       rating: row.rating,
       comment: row.comment,
+      status: statusForDb,
       created_at: row.created_at,
     });
 
@@ -224,6 +235,21 @@ export async function insertSupabaseCourseReview(
     if (isMissingTableError(error)) {
       missingReadCooldown.set("course_reviews", Date.now());
       recordSupabaseTableStatus("course_reviews", error);
+    } else {
+      // Retry without optional columns if schema is minimal
+      const retry = await client.from("course_reviews").insert({
+        id: row.id,
+        course_id: row.course_id,
+        user_id: row.user_id,
+        user_name: row.user_name,
+        rating: row.rating,
+        comment: row.comment,
+        status: statusForDb,
+        created_at: row.created_at,
+      });
+      if (!retry.error) {
+        return { ok: true };
+      }
     }
   } catch {
     // Fall through to legacy table
@@ -239,11 +265,68 @@ export async function insertSupabaseCourseReview(
       author_role: row.author_role || "STUDENT",
       rating: row.rating,
       comment: row.comment,
-      status: row.status || "APPROVED",
+      status: normalizedStatus,
       created_at: row.created_at,
     });
     return { ok: !error, missingTable: Boolean(error) };
   } catch {
     return { ok: false, missingTable: true };
   }
+}
+
+export async function updateSupabaseCourseReviewStatus(
+  id: string,
+  status: "PENDING" | "APPROVED" | "REJECTED"
+): Promise<{ ok: boolean }> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false };
+
+  const statusLower = status.toLowerCase();
+  let updated = false;
+
+  try {
+    const { error } = await client
+      .from("course_reviews")
+      .update({ status: statusLower })
+      .eq("id", id);
+    if (!error) updated = true;
+  } catch {
+    // Ignore if course_reviews missing
+  }
+
+  try {
+    const { error } = await client
+      .from("reviews")
+      .update({ status })
+      .eq("id", id);
+    if (!error) updated = true;
+  } catch {
+    // Ignore if legacy reviews missing
+  }
+
+  return { ok: updated };
+}
+
+export async function deleteSupabaseCourseReview(
+  id: string
+): Promise<{ ok: boolean }> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false };
+
+  let deleted = false;
+  try {
+    const { error } = await client.from("course_reviews").delete().eq("id", id);
+    if (!error) deleted = true;
+  } catch {
+    // Ignore
+  }
+
+  try {
+    const { error } = await client.from("reviews").delete().eq("id", id);
+    if (!error) deleted = true;
+  } catch {
+    // Ignore
+  }
+
+  return { ok: deleted };
 }

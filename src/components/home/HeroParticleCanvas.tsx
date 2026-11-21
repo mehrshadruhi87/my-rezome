@@ -1,5 +1,10 @@
 import React, { useEffect, useRef } from "react";
 import { useUserPreferences } from "../../context/UserPreferencesContext";
+import {
+  formatRgba,
+  readDocumentThemePalette,
+  type ThemeCanvasPalette,
+} from "../../utils/themeCanvasPalette";
 
 interface Particle {
   x: number;
@@ -7,12 +12,13 @@ interface Particle {
   vx: number;
   vy: number;
   radius: number;
-  alpha: number;
+  baseAlphaDark: number;
+  baseAlphaLight: number;
 }
 
 export function HeroParticleCanvas() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const { prefs, particleSpeed, isReducedMotion } = useUserPreferences();
+  const { particleSpeed, isReducedMotion } = useUserPreferences();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -24,11 +30,17 @@ export function HeroParticleCanvas() {
     let width = 0;
     let height = 0;
     const mouse = { x: -9999, y: -9999, active: false };
+    let lastAccentKey = "";
+    let palette: ThemeCanvasPalette = readDocumentThemePalette();
 
-    // Hero-scoped signature emerald & cyan particle network
-    const [r, g, b] = [16, 185, 129];
-    const [r2, g2, b2] = [6, 182, 212];
-    const isDark = prefs.mode === "dark";
+    const syncPaletteFromDom = () => {
+      palette = readDocumentThemePalette();
+      if (palette.accentKey !== lastAccentKey) {
+        lastAccentKey = palette.accentKey;
+        canvas.dataset.accentRgb = palette.primaryRgb.join(" ");
+        canvas.dataset.themeMode = palette.isDark ? "dark" : "light";
+      }
+    };
 
     const resize = () => {
       const parent = canvas.parentElement;
@@ -43,6 +55,7 @@ export function HeroParticleCanvas() {
     };
 
     resize();
+    syncPaletteFromDom();
 
     const count = Math.min(48, Math.max(22, Math.floor((width * height) / 26000)));
     const particles: Particle[] = Array.from({ length: count }, (_, idx) => {
@@ -53,8 +66,9 @@ export function HeroParticleCanvas() {
         y: ((idx * 73.1) % 100) * 0.01 * height,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        radius: 1.4 + (idx % 3) * 0.65,
-        alpha: isDark ? 0.35 + (idx % 4) * 0.12 : 0.25 + (idx % 4) * 0.1,
+        radius: 1.45 + (idx % 3) * 0.65,
+        baseAlphaDark: 0.38 + (idx % 4) * 0.12,
+        baseAlphaLight: 0.28 + (idx % 4) * 0.1,
       };
     });
 
@@ -75,11 +89,11 @@ export function HeroParticleCanvas() {
       mouse.active = false;
     };
 
-    window.addEventListener("resize", resize);
-    window.addEventListener("mousemove", handleMouseMove, { passive: true });
-    window.addEventListener("mouseleave", handleMouseLeave);
-
     const drawFrame = (animate: boolean) => {
+      // Dynamically read live CSS theme accent vars on every frame
+      syncPaletteFromDom();
+      const { isDark, primaryRgb, secondaryRgb } = palette;
+
       ctx.clearRect(0, 0, width, height);
 
       for (let i = 0; i < particles.length; i++) {
@@ -106,15 +120,15 @@ export function HeroParticleCanvas() {
           if (p.y > height + 10) p.y = -10;
         }
 
-        // Connect nearby particles
+        // Connect nearby particles in active primary accent color
         for (let j = i + 1; j < particles.length; j++) {
           const q = particles[j];
           const dx = p.x - q.x;
           const dy = p.y - q.y;
           const dist = Math.hypot(dx, dy);
           if (dist < 135) {
-            const lineAlpha = (1 - dist / 135) * (isDark ? 0.22 : 0.16);
-            ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${lineAlpha.toFixed(3)})`;
+            const lineAlpha = (1 - dist / 135) * (isDark ? 0.24 : 0.16);
+            ctx.strokeStyle = formatRgba(primaryRgb, lineAlpha);
             ctx.lineWidth = 1;
             ctx.beginPath();
             ctx.moveTo(p.x, p.y);
@@ -123,14 +137,14 @@ export function HeroParticleCanvas() {
           }
         }
 
-        // Connect to mouse pointer
+        // Connect to mouse pointer in active secondary accent color
         if (mouse.active) {
           const mdx = p.x - mouse.x;
           const mdy = p.y - mouse.y;
           const mdist = Math.hypot(mdx, mdy);
           if (mdist < 165) {
-            const alpha = (1 - mdist / 165) * (isDark ? 0.42 : 0.28);
-            ctx.strokeStyle = `rgba(${r2}, ${g2}, ${b2}, ${alpha.toFixed(3)})`;
+            const alpha = (1 - mdist / 165) * (isDark ? 0.44 : 0.28);
+            ctx.strokeStyle = formatRgba(secondaryRgb, alpha);
             ctx.lineWidth = 1.15;
             ctx.beginPath();
             ctx.moveTo(p.x, p.y);
@@ -139,7 +153,17 @@ export function HeroParticleCanvas() {
           }
         }
 
-        ctx.fillStyle = `rgba(${i % 2 === 0 ? r : r2}, ${i % 2 === 0 ? g : g2}, ${i % 2 === 0 ? b : b2}, ${p.alpha})`;
+        const dotRgb = i % 2 === 0 ? primaryRgb : secondaryRgb;
+        const dotAlpha = isDark ? p.baseAlphaDark : p.baseAlphaLight;
+
+        // Soft theme-synced halo glow
+        ctx.fillStyle = formatRgba(dotRgb, dotAlpha * 0.28);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp particle core dot
+        ctx.fillStyle = formatRgba(dotRgb, dotAlpha);
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
         ctx.fill();
@@ -149,8 +173,31 @@ export function HeroParticleCanvas() {
     const prefersReduced =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const isStaticMode = isReducedMotion || prefersReduced || particleSpeed === 0;
 
-    if (isReducedMotion || prefersReduced || particleSpeed === 0) {
+    // Watch root style/class mutations so even static/reduced-motion mode recolors immediately
+    const observer = new MutationObserver(() => {
+      if (isStaticMode) {
+        drawFrame(false);
+      } else {
+        syncPaletteFromDom();
+      }
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["style", "class", "data-theme-accent", "data-theme-mode"],
+    });
+
+    const handleResize = () => {
+      resize();
+      if (isStaticMode) drawFrame(false);
+    };
+
+    window.addEventListener("resize", handleResize);
+    window.addEventListener("mousemove", handleMouseMove, { passive: true });
+    window.addEventListener("mouseleave", handleMouseLeave);
+
+    if (isStaticMode) {
       drawFrame(false);
     } else {
       const loop = () => {
@@ -161,16 +208,18 @@ export function HeroParticleCanvas() {
     }
 
     return () => {
+      observer.disconnect();
       if (animId) window.cancelAnimationFrame(animId);
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", handleResize);
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseleave", handleMouseLeave);
     };
-  }, [prefs.accent, prefs.mode, particleSpeed, isReducedMotion]);
+  }, [particleSpeed, isReducedMotion]);
 
   return (
     <canvas
       ref={canvasRef}
+      data-testid="hero-particle-canvas"
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 h-full w-full"
     />

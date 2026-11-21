@@ -11,7 +11,10 @@ import {
   dispatchRealtimeUpdate,
   type RealtimeSyncEventDetail,
 } from "../lib/realtimeSync";
-import { computeCourseRatingStats } from "../lib/courseReviews";
+import {
+  computeCourseRatingStats,
+  normalizeReviewStatus,
+} from "../lib/courseReviews";
 import { supabase } from "../lib/supabase";
 import { mapSupabaseAuthUserToPublicUser } from "../lib/supabaseAuth";
 import { syncSupabaseAuthSessionToLocalStore } from "../lib/localBackend";
@@ -19,10 +22,8 @@ import {
   fetchSupabaseCourseReviewsForCourse,
   generateUuid,
   insertSupabaseCourseReviewRecord,
-  loadCourseReviewsFromLocalCache,
   normalizeRole,
   readFallbackSessionUser,
-  saveCourseReviewToLocalCache,
   type SupabaseCourseReviewRow,
 } from "../lib/supabaseStore";
 import { LessonPlayerModal } from "../components/course/LessonPlayerModal";
@@ -112,15 +113,12 @@ function mapCourseReviewRowToReviewItem(
     authorRole: normalizeRole(row.author_role),
     rating: Math.min(5, Math.max(1, Number(row.rating) || 5)),
     comment: String(row.comment || ""),
-    status:
-      row.status === "PENDING" || row.status === "REJECTED"
-        ? row.status
-        : "APPROVED",
+    status: normalizeReviewStatus(row.status),
     createdAt: row.created_at || new Date().toISOString(),
   };
 }
 
-function mergeCourseReviewsList(
+function mergeApprovedCourseReviewsList(
   courseId: string,
   ...lists: ReviewItem[][]
 ): ReviewItem[] {
@@ -129,14 +127,18 @@ function mergeCourseReviewsList(
 
   for (const list of lists) {
     for (const item of list) {
-      if (!item || item.courseId !== courseId || item.status === "REJECTED") {
+      if (
+        !item ||
+        item.courseId !== courseId ||
+        normalizeReviewStatus(item.status) !== "APPROVED"
+      ) {
         continue;
       }
       const fingerprint = `${item.userId}::${item.rating}::${item.comment.trim()}`;
       if (byId.has(item.id) || seenFingerprint.has(fingerprint)) {
         continue;
       }
-      byId.set(item.id, item);
+      byId.set(item.id, { ...item, status: "APPROVED" });
       seenFingerprint.add(fingerprint);
     }
   }
@@ -207,10 +209,7 @@ export function CourseDetailPage({ slug }: { slug: string }) {
       );
       const loadedCourse = res.course;
 
-      // Merge live Supabase course_reviews + local cache so submitted reviews always persist
-      const cachedRows = loadCourseReviewsFromLocalCache(loadedCourse.id).map(
-        mapCourseReviewRowToReviewItem
-      );
+      // Fetch live approved reviews directly from Supabase `course_reviews` (no local-only review cache)
       let remoteRows: ReviewItem[] = [];
       try {
         const sbRes = await fetchSupabaseCourseReviewsForCourse(
@@ -220,13 +219,12 @@ export function CourseDetailPage({ slug }: { slug: string }) {
           remoteRows = sbRes.data.map(mapCourseReviewRowToReviewItem);
         }
       } catch {
-        // Non-blocking fallback to API + local cache
+        // Fallback to API approved reviews if Supabase query fails
       }
 
-      const mergedReviews = mergeCourseReviewsList(
+      const mergedReviews = mergeApprovedCourseReviewsList(
         loadedCourse.id,
         remoteRows,
-        cachedRows,
         loadedCourse.reviews
       );
       const stats = computeCourseRatingStats(mergedReviews, loadedCourse.id);
@@ -257,10 +255,16 @@ export function CourseDetailPage({ slug }: { slug: string }) {
     }
   }, [slug, isEn]);
 
+  const loadedSlugRef = React.useRef<string | null>(null);
+
   useEffect(() => {
-    setLoading(true);
-    void fetchCourse();
-  }, [fetchCourse]);
+    if (loadedSlugRef.current !== slug) {
+      setLoading(true);
+    }
+    void fetchCourse().then(() => {
+      loadedSlugRef.current = slug;
+    });
+  }, [slug, fetchCourse]);
 
   useEffect(() => {
     const onRealtime = (ev: Event) => {
@@ -268,7 +272,9 @@ export function CourseDetailPage({ slug }: { slug: string }) {
       if (
         !detail ||
         detail.table === "courses" ||
-        detail.table === "course_reviews"
+        detail.table === "course_reviews" ||
+        detail.table === "orders" ||
+        detail.table === "users"
       ) {
         void fetchCourse();
       }
@@ -281,7 +287,7 @@ export function CourseDetailPage({ slug }: { slug: string }) {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-[1400px] px-4 py-12 sm:px-6 lg:px-10">
+      <div className="w-full max-w-[1840px] mx-auto px-5 py-12 sm:px-8 lg:px-12">
         <div className="h-80 rounded-2xl border border-slate-300 dark:border-slate-800 bg-[#E2E8F0] dark:bg-slate-900/50 animate-pulse" />
       </div>
     );
@@ -432,6 +438,12 @@ export function CourseDetailPage({ slug }: { slug: string }) {
           ? "ADMIN"
           : resolvedUser.role;
 
+      const isAdminAuthor = authorRole === "ADMIN";
+      const initialDbStatus = isAdminAuthor ? "approved" : "pending";
+      const initialUiStatus: "APPROVED" | "PENDING" = isAdminAuthor
+        ? "APPROVED"
+        : "PENDING";
+
       const row: SupabaseCourseReviewRow = {
         id: reviewId,
         course_id: course.id,
@@ -440,21 +452,15 @@ export function CourseDetailPage({ slug }: { slug: string }) {
         author_role: authorRole,
         rating: numericRating,
         comment: trimmedComment,
-        status: "APPROVED",
+        status: initialDbStatus,
         created_at: createdAt,
       };
 
-      // 1. Persist locally immediately so it never gets lost on refresh or RLS mismatch
-      saveCourseReviewToLocalCache(row);
-
-      // 2. Persist to Supabase `course_reviews` table (non-blocking if RLS/table pending)
+      // 1. Insert directly into Supabase `course_reviews` table (status='pending' for students, 'approved' for admin)
       const sbInsert = await insertSupabaseCourseReviewRecord(row);
       const savedRow = sbInsert.ok ? sbInsert.data : row;
-      if (sbInsert.ok && savedRow.id !== row.id) {
-        saveCourseReviewToLocalCache(savedRow);
-      }
 
-      // 3. Best-effort sync to local backend store so catalog cards & admin stay aligned
+      // 2. Sync to API backend store so Admin Reviews moderation tab sees pending reviews immediately
       try {
         await apiRequest(`/api/courses/${course.id}/reviews`, {
           method: "POST",
@@ -464,46 +470,54 @@ export function CourseDetailPage({ slug }: { slug: string }) {
           }),
         });
       } catch {
-        // Local cache + Supabase insert already succeeded; never abort user feedback
+        // Non-blocking if Supabase insert already succeeded
       }
 
-      const newReviewItem: ReviewItem = {
-        id: String(savedRow.id || reviewId),
-        courseId: course.id,
-        userId: resolvedUser.id,
-        userName: resolvedUser.name || "کاربر کدآکادمی",
-        authorRole,
-        rating: numericRating,
-        comment: trimmedComment,
-        status: "APPROVED",
-        createdAt: savedRow.created_at || createdAt,
-      };
-
-      // 4. Immediately update visible reviews list and recalculate average star rating & count
-      setCourse((prev) => {
-        if (!prev) return prev;
-        const nextReviews = mergeCourseReviewsList(
-          prev.id,
-          [newReviewItem],
-          prev.reviews
-        );
-        const stats = computeCourseRatingStats(nextReviews, prev.id);
-        return {
-          ...prev,
-          reviews: nextReviews,
-          rating: stats.averageRating ?? numericRating,
-          reviewCount: stats.reviewCount,
+      if (isAdminAuthor) {
+        const newReviewItem: ReviewItem = {
+          id: String(savedRow.id || reviewId),
+          courseId: course.id,
+          userId: resolvedUser.id,
+          userName: resolvedUser.name || "کاربر کدآکادمی",
+          authorRole,
+          rating: numericRating,
+          comment: trimmedComment,
+          status: initialUiStatus,
+          createdAt: savedRow.created_at || createdAt,
         };
-      });
+
+        setCourse((prev) => {
+          if (!prev) return prev;
+          const nextReviews = mergeApprovedCourseReviewsList(
+            prev.id,
+            [newReviewItem],
+            prev.reviews
+          );
+          const stats = computeCourseRatingStats(nextReviews, prev.id);
+          return {
+            ...prev,
+            reviews: nextReviews,
+            rating: stats.averageRating ?? numericRating,
+            reviewCount: stats.reviewCount,
+          };
+        });
+
+        toast.success(
+          isEn
+            ? "Admin review published immediately."
+            : "دیدگاه مدیریت با موفقیت ثبت و منتشر شد."
+        );
+      } else {
+        toast.success(
+          isEn
+            ? "Your review was submitted and will be published after admin approval."
+            : "دیدگاه شما با موفقیت ثبت شد و پس از تایید مدیریت منتشر خواهد شد."
+        );
+      }
 
       setReviewComment("");
       setReviewRating(5);
       dispatchRealtimeUpdate("course_reviews", "INSERT");
-      toast.success(
-        isEn
-          ? "Your rating and review were submitted successfully."
-          : "دیدگاه و امتیاز شما با موفقیت ثبت شد"
-      );
     } catch (err) {
       toast.error(
         err instanceof Error
@@ -518,7 +532,7 @@ export function CourseDetailPage({ slug }: { slug: string }) {
   };
 
   return (
-    <div className="mx-auto max-w-[1400px] px-4 py-10 sm:px-6 lg:px-10">
+    <div className="w-full max-w-[1840px] mx-auto px-5 py-10 sm:px-8 lg:px-12">
       {activeLesson && (
         <LessonPlayerModal
           courseTitle={localizedCourse.title}

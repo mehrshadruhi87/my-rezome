@@ -8,6 +8,7 @@ import React, {
 } from "react";
 import { MotionConfig } from "motion/react";
 import { useAuth } from "./AuthContext";
+import { applyPlatformSettingsToDocument } from "../utils/themeSettings";
 import {
   DEFAULT_USER_PREFERENCES,
   type AccentThemeId,
@@ -19,6 +20,7 @@ import {
   getMotionConfigValues,
   loadUserPreferences,
   saveUserPreferences,
+  setUserCustomThemeOverride,
 } from "../utils/userPreferences";
 
 interface UserPreferencesContextValue {
@@ -51,9 +53,24 @@ export function UserPreferencesProvider({
     loadUserPreferences()
   );
 
-  // Re-apply user preferences whenever they change OR after platform settings apply
+  // Apply Admin platform palette first, then user preferences (which only override palette if user explicitly chose a personal accent)
   useEffect(() => {
-    applyUserPreferencesToDocument(prefs);
+    const isAdminPreview =
+      typeof document !== "undefined" &&
+      document.documentElement.dataset.themeSource === "admin-preview";
+    if (!isAdminPreview) {
+      applyPlatformSettingsToDocument(settings);
+      applyUserPreferencesToDocument(prefs, { respectAdminPalette: true });
+    } else {
+      // Keep admin's live palette preview intact while still syncing mode/fontSize/motion/lang
+      applyUserPreferencesToDocument(prefs, {
+        respectAdminPalette: true,
+        storage: { getItem: () => null },
+      });
+      if (typeof document !== "undefined") {
+        document.documentElement.dataset.themeSource = "admin-preview";
+      }
+    }
     saveUserPreferences(prefs);
   }, [prefs, settings]);
 
@@ -80,6 +97,10 @@ export function UserPreferencesProvider({
   }, []);
 
   const setAccent = useCallback((accent: AccentThemeId) => {
+    if (typeof document !== "undefined") {
+      delete document.documentElement.dataset.themeSource;
+    }
+    setUserCustomThemeOverride(true);
     setPrefs((prev) => ({ ...prev, accent }));
   }, []);
 
@@ -93,8 +114,13 @@ export function UserPreferencesProvider({
   }, []);
 
   const resetPreferences = useCallback(() => {
+    if (typeof document !== "undefined") {
+      delete document.documentElement.dataset.themeSource;
+    }
+    setUserCustomThemeOverride(false);
     setPrefs({ ...DEFAULT_USER_PREFERENCES });
-  }, []);
+    applyPlatformSettingsToDocument(settings);
+  }, [settings]);
 
   const motionMeta = getMotionConfigValues(prefs.motionSpeed);
   const isReducedMotion = prefs.motionSpeed === "off";

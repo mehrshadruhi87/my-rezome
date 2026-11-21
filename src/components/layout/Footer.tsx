@@ -21,7 +21,7 @@ export function Footer() {
 
   return (
     <footer className="border-t border-slate-300/80 dark:border-slate-800/80 bg-[#E9EFF6]/95 dark:bg-slate-950/90 backdrop-blur-md text-slate-700 dark:text-slate-400 transition-colors">
-      <div className="mx-auto max-w-[1400px] px-4 py-12 sm:px-6 lg:px-10">
+      <div className="w-full max-w-[1840px] mx-auto px-5 py-12 sm:px-8 lg:px-12">
         <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-5">
           <div className="space-y-4">
             <Link href="/" className="flex items-center gap-2.5">

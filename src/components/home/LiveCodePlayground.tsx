@@ -152,7 +152,7 @@ export function LiveCodePlayground() {
   return (
     <section
       id="playground"
-      className="scroll-mt-24 mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-10"
+      className="scroll-mt-24 w-full max-w-[1840px] mx-auto px-5 sm:px-8 lg:px-12"
     >
       <div className="mb-8 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>

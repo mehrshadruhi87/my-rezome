@@ -3,6 +3,10 @@ import { Link, useRouter, useSearchParams } from "../router";
 import { useAuth } from "../context/AuthContext";
 import { useStore } from "../store/useStore";
 import { apiRequest } from "../lib/api";
+import {
+  CODEACADEMY_REALTIME_EVENT,
+  type RealtimeSyncEventDetail,
+} from "../lib/realtimeSync";
 import { formatToman, toPersianDigits } from "../utils/formatters";
 import {
   DEFAULT_COURSE_THUMBNAIL,
@@ -49,6 +53,38 @@ export function CartPage() {
     else if (t === "cart") setActiveTab("cart");
   }, [searchParams]);
 
+  // Real-time coupon validation sync when Admin updates/toggles/deletes discount_codes or promo_codes
+  useEffect(() => {
+    const onRealtime = (ev: Event) => {
+      const detail = (ev as CustomEvent<RealtimeSyncEventDetail>).detail;
+      if (
+        !detail ||
+        detail.table === "discount_codes" ||
+        detail.table === "promo_codes" ||
+        detail.table === "site_settings"
+      ) {
+        if (!coupon?.code) return;
+        void apiRequest<{ coupon: AppliedCoupon }>("/api/coupons/validate", {
+          method: "POST",
+          body: JSON.stringify({ code: coupon.code }),
+        })
+          .then((res) => {
+            applyCouponState(res.coupon);
+          })
+          .catch(() => {
+            applyCouponState(null);
+            toast.info(
+              `کد تخفیف ${coupon.code} توسط مدیریت تغییر کرد یا غیرفعال شد.`
+            );
+          });
+      }
+    };
+    window.addEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
+    return () => {
+      window.removeEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
+    };
+  }, [coupon?.code, applyCouponState]);
+
   const totals = getCartTotals();
 
   const handleSwitchTab = (tab: CartTab) => {
@@ -83,7 +119,7 @@ export function CartPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1400px] px-4 py-10 sm:px-6 lg:px-10 space-y-8">
+    <div className="w-full max-w-[1840px] mx-auto px-5 py-10 sm:px-8 lg:px-12 space-y-8">
       {/* Header & Unified Tabs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-300 dark:border-slate-800 pb-6">
         <div>

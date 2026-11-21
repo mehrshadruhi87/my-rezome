@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { toast } from "sonner";
+import { useAuth } from "../../context/AuthContext";
 import { useUserPreferences } from "../../context/UserPreferencesContext";
 import { getDictionary } from "../../lib/i18n";
 import {
@@ -8,16 +9,24 @@ import {
   localizeRankInfo,
 } from "../../lib/contentLocalization";
 import {
+  CODEACADEMY_REALTIME_EVENT,
+  type RealtimeSyncEventDetail,
+} from "../../lib/realtimeSync";
+import {
+  fetchLiveDailyChallenges,
+  fetchUserChallengeProgress,
+  loadAccountChallengeProgressLocal,
+  persistUserChallengeProgress,
+} from "../../lib/challengesSync";
+import {
   DAILY_CHALLENGES,
   type ChallengeEvaluationResult,
   type ChallengeProgressState,
+  type DailyChallengeItem,
   applyChallengeWin,
   evaluateChallengeSubmission,
-  getDailyChallengesForDate,
   getRankInfo,
   getTodayDateKey,
-  loadChallengeProgress,
-  saveChallengeProgress,
 } from "../../utils/interactiveCoding";
 import { formatDigits } from "../../utils/formatters";
 import {
@@ -34,29 +43,73 @@ import {
 } from "lucide-react";
 
 export function DailyChallengesSection() {
+  const { user, settings } = useAuth();
   const { motionDuration, language, isRtl } = useUserPreferences();
   const t = getDictionary(language);
   const isEn = language === "en";
+  const accountKey = user?.id ?? null;
 
   const todayKey = useMemo(() => getTodayDateKey(), []);
-  const todaysChallenges = useMemo(
-    () => getDailyChallengesForDate(todayKey, 4),
-    [todayKey]
-  );
+  const [challengePool, setChallengePool] =
+    useState<DailyChallengeItem[]>(DAILY_CHALLENGES);
+
+  const loadChallengesLive = useCallback(async () => {
+    try {
+      const live = await fetchLiveDailyChallenges();
+      if (live.length > 0) {
+        setChallengePool(live);
+      }
+    } catch {
+      // Keep current pool on error
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadChallengesLive();
+    const onFocus = () => {
+      void loadChallengesLive();
+    };
+    const onRealtime = (ev: Event) => {
+      const detail = (ev as CustomEvent<RealtimeSyncEventDetail>).detail;
+      if (!detail || detail.table === "daily_challenges") {
+        void loadChallengesLive();
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    window.addEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
+    };
+  }, [loadChallengesLive]);
+
+  const todaysChallenges = useMemo(() => {
+    const pool = challengePool.length > 0 ? challengePool : DAILY_CHALLENGES;
+    const count = Math.min(4, pool.length);
+    const seed = todayKey
+      .split("")
+      .reduce((acc, ch) => acc * 31 + ch.charCodeAt(0), 7);
+    const startIdx = Math.abs(seed) % pool.length;
+    const result: DailyChallengeItem[] = [];
+    for (let i = 0; i < count; i += 1) {
+      result.push(pool[(startIdx + i) % pool.length]);
+    }
+    return result;
+  }, [challengePool, todayKey]);
 
   const [showAllPool, setShowAllPool] = useState(false);
-  const rawVisibleChallenges = showAllPool
-    ? DAILY_CHALLENGES
-    : todaysChallenges;
+  const rawVisibleChallenges = showAllPool ? challengePool : todaysChallenges;
   const visibleChallenges = useMemo(
     () => rawVisibleChallenges.map((c) => localizeChallenge(c, language)),
     [rawVisibleChallenges, language]
   );
 
   const [progress, setProgress] = useState<ChallengeProgressState>(() =>
-    loadChallengeProgress()
+    loadAccountChallengeProgressLocal(accountKey)
   );
-  const [activeId, setActiveId] = useState(todaysChallenges[0].id);
+  const [activeId, setActiveId] = useState(
+    () => todaysChallenges[0]?.id ?? DAILY_CHALLENGES[0].id
+  );
   const [codeByChallenge, setCodeByChallenge] = useState<
     Record<string, string>
   >(() =>
@@ -71,10 +124,36 @@ export function DailyChallengesSection() {
   const [evaluation, setEvaluation] =
     useState<ChallengeEvaluationResult | null>(null);
 
+  // Per-account progress isolation & Supabase sync whenever logged-in user changes
+  useEffect(() => {
+    let active = true;
+    setProgress(loadAccountChallengeProgressLocal(accountKey));
+
+    const refreshAccountProgress = async () => {
+      const synced = await fetchUserChallengeProgress(accountKey);
+      if (active) {
+        setProgress(synced);
+      }
+    };
+    void refreshAccountProgress();
+
+    const onRealtime = (ev: Event) => {
+      const detail = (ev as CustomEvent<RealtimeSyncEventDetail>).detail;
+      if (detail?.table === "user_challenge_progress") {
+        void refreshAccountProgress();
+      }
+    };
+    window.addEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
+    return () => {
+      active = false;
+      window.removeEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
+    };
+  }, [accountKey]);
+
   useEffect(() => {
     setCodeByChallenge((prev) => {
       const next: Record<string, string> = { ...prev };
-      for (const raw of DAILY_CHALLENGES) {
+      for (const raw of challengePool) {
         const faStarter = localizeChallenge(raw, "fa").starterCode;
         const enStarter = localizeChallenge(raw, "en").starterCode;
         const current = prev[raw.id];
@@ -84,11 +163,7 @@ export function DailyChallengesSection() {
       }
       return next;
     });
-  }, [language]);
-
-  useEffect(() => {
-    saveChallengeProgress(progress);
-  }, [progress]);
+  }, [language, challengePool]);
 
   const activeChallenge =
     visibleChallenges.find((c) => c.id === activeId) ?? visibleChallenges[0];
@@ -144,6 +219,7 @@ export function DailyChallengesSection() {
       );
       if (newlySolved) {
         setProgress(next);
+        void persistUserChallengeProgress(accountKey, next);
         toast.success(
           isEn
             ? `Well done! Solved "${activeChallenge.title}" and earned +${activeChallenge.xp} XP.`
@@ -188,7 +264,7 @@ export function DailyChallengesSection() {
   return (
     <section
       id="challenges"
-      className="scroll-mt-24 mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-10"
+      className="scroll-mt-24 w-full max-w-[1840px] mx-auto px-5 sm:px-8 lg:px-12"
     >
       {/* Header + Gamified Scoreboard Strip */}
       <div className="mb-8 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
@@ -209,10 +285,10 @@ export function DailyChallengesSection() {
             </span>
           </div>
           <h2 className="mt-2 text-2xl font-black text-slate-900 dark:text-white sm:text-3xl">
-            {t.challenges.title}
+            {isEn ? t.challenges.title : settings.challengesSectionTitle}
           </h2>
           <p className="mt-2 max-w-2xl text-xs sm:text-sm text-slate-700 dark:text-slate-400">
-            {t.challenges.subtitle}
+            {isEn ? t.challenges.subtitle : settings.challengesSectionSubtitle}
           </p>
         </div>
 
@@ -282,13 +358,16 @@ export function DailyChallengesSection() {
             <strong className="text-[var(--accent-600)] dark:text-[var(--accent-400)]">
               {formatDigits(progress.solvedIds.length, language)}{" "}
               {isEn ? "of" : "از"}{" "}
-              {formatDigits(DAILY_CHALLENGES.length, language)}
+              {formatDigits(challengePool.length, language)}
             </strong>
           </span>
           <div className="flex flex-wrap items-center gap-3">
-            <span className="text-slate-600 dark:text-slate-400">
+            <span
+              data-testid="challenges-next-rank-label"
+              className="text-slate-600 dark:text-slate-400"
+            >
               {t.challenges.nextRankPrefix}{" "}
-              {isEn ? `"${rank.nextRankTitle}"` : `«${rank.nextRankTitle}»`}:{" "}
+              {isEn ? rank.nextRankTitle : `«${rank.nextRankTitle}»`}:{" "}
               {formatDigits(rank.progressPercent, language)}
               {isEn ? "%" : "٪"}
             </span>
@@ -302,8 +381,8 @@ export function DailyChallengesSection() {
                   ? "Show Today's Picks (4)"
                   : "نمایش چالش‌های منتخب امروز (۴)"
                 : isEn
-                  ? `View Full Archive (${DAILY_CHALLENGES.length})`
-                  : `مشاهده کل آرشیو (${formatDigits(DAILY_CHALLENGES.length, language)})`}
+                  ? `View Full Archive (${challengePool.length})`
+                  : `مشاهده کل آرشیو (${formatDigits(challengePool.length, language)})`}
             </button>
           </div>
         </div>

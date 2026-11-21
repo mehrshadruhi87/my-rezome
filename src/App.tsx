@@ -23,11 +23,9 @@ import { NewsSection } from "./components/home/NewsSection";
 import { PasswordRecoveryModal } from "./components/auth/PasswordRecoveryModal";
 import { LiveNotificationToast } from "./components/layout/LiveNotificationToast";
 import { FloatingPreferencesPill } from "./components/layout/FloatingPreferencesPill";
-import {
-  CODEACADEMY_REALTIME_EVENT,
-  subscribeToPlatformRealtime,
-  type RealtimeUpdateDetail,
-} from "./lib/realtimeSync";
+import { LivingWavesBackground } from "./components/layout/LivingWavesBackground";
+import { subscribeToPlatformRealtime } from "./lib/realtimeSync";
+import { startGlobalOnlinePresence } from "./lib/presenceTracker";
 
 function DedicatedSectionPage({ children }: { children: React.ReactNode }) {
   return <div className="py-10 pb-20">{children}</div>;
@@ -48,7 +46,11 @@ function AppRoutes() {
     const slug = cleanPath.slice("/courses/".length);
     return <CourseDetailPage slug={slug} />;
   }
-  if (cleanPath === "/roadmaps") {
+  if (cleanPath.startsWith("/course/")) {
+    const slug = cleanPath.slice("/course/".length);
+    return <CourseDetailPage slug={slug} />;
+  }
+  if (cleanPath === "/roadmaps" || cleanPath === "/learning-paths") {
     return (
       <DedicatedSectionPage>
         <InteractiveRoadmaps />
@@ -62,7 +64,7 @@ function AppRoutes() {
       </DedicatedSectionPage>
     );
   }
-  if (cleanPath === "/challenges") {
+  if (cleanPath === "/challenges" || cleanPath === "/daily-challenge") {
     return (
       <DedicatedSectionPage>
         <DailyChallengesSection />
@@ -99,38 +101,33 @@ function AppRoutes() {
 }
 
 function AppShell() {
-  const { settings, refreshBootstrap } = useAuth();
+  const { user, settings } = useAuth();
   const { prefs, isRtl } = useUserPreferences();
   const { pathname } = useRouter();
   const cleanPath = pathname.replace(/\/+$/, "") || "/";
   const isHomeRoute = cleanPath === "/";
 
   React.useEffect(() => {
-    const unsubscribe = subscribeToPlatformRealtime();
-    const handleRealtime = (ev: Event) => {
-      const detail = (ev as CustomEvent<RealtimeUpdateDetail>).detail;
-      if (
-        detail &&
-        (detail.table === "site_settings" ||
-          detail.table === "categories" ||
-          detail.table === "courses" ||
-          detail.table === "course_reviews")
-      ) {
-        void refreshBootstrap();
-      }
+    const stopPresence = startGlobalOnlinePresence(user, cleanPath);
+    return () => {
+      stopPresence();
     };
-    window.addEventListener(CODEACADEMY_REALTIME_EVENT, handleRealtime);
+  }, [user?.id, cleanPath]);
+
+  // Single global Supabase Realtime subscription (bootstrap updates are already handled cleanly inside AuthContext)
+  React.useEffect(() => {
+    const unsubscribe = subscribeToPlatformRealtime();
     return () => {
       unsubscribe();
-      window.removeEventListener(CODEACADEMY_REALTIME_EVENT, handleRealtime);
     };
-  }, [refreshBootstrap]);
+  }, []);
 
   return (
     <div
       dir={isRtl ? "rtl" : "ltr"}
       className="relative isolate min-h-screen w-full max-w-full overflow-x-clip flex flex-col bg-transparent text-slate-900 dark:text-slate-100 antialiased selection:bg-[var(--accent-500)] selection:text-white"
     >
+      <LivingWavesBackground />
       <Header />
       <LiveNotificationToast />
       {settings.showAnnouncementBar && settings.announcementText.trim() && (

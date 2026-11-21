@@ -149,7 +149,7 @@ export function LiveNotificationToast() {
       }`}
     >
       <div
-        className={`relative mx-auto max-w-[1400px] overflow-hidden rounded-2xl border border-cyan-500/35 dark:border-cyan-400/25 bg-white/80 dark:bg-slate-950/75 shadow-lg shadow-cyan-950/10 dark:shadow-black/45 backdrop-blur-xl ${
+        className={`relative mx-auto max-w-[1840px] overflow-hidden rounded-2xl border border-cyan-500/35 dark:border-cyan-400/25 bg-white/80 dark:bg-slate-950/75 shadow-lg shadow-cyan-950/10 dark:shadow-black/45 backdrop-blur-xl ${
           isVisible ? "pointer-events-auto" : "pointer-events-none"
         }`}
       >

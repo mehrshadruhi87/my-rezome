@@ -9,6 +9,11 @@ import {
   type RealtimeSyncEventDetail,
 } from "../lib/realtimeSync";
 import { apiRequest } from "../lib/api";
+import {
+  fetchAllGraduates,
+  getPublishedGraduates,
+  loadLocalGraduates,
+} from "../lib/graduatesSync";
 import { CourseCard } from "../components/course/CourseCard";
 import { CyberHero } from "../components/home/CyberHero";
 import { KineticRibbonDivider } from "../components/home/KineticRibbonDivider";
@@ -17,7 +22,7 @@ import { LiveCodePlayground } from "../components/home/LiveCodePlayground";
 import { DailyChallengesSection } from "../components/home/DailyChallengesSection";
 import { NewsSection } from "../components/home/NewsSection";
 import { formatDigits } from "../utils/formatters";
-import type { CourseSummary } from "../types";
+import type { CourseSummary, GraduateItem } from "../types";
 import {
   ArrowLeft,
   ArrowRight,
@@ -54,10 +59,11 @@ const CATEGORY_ICON_MAP: Record<
 function SectionDivider() {
   return (
     <div
+      data-testid="section-divider"
       aria-hidden="true"
-      className="mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-10"
+      className="w-full max-w-[1840px] mx-auto px-5 sm:px-8 lg:px-12"
     >
-      <div className="h-px w-full bg-gradient-to-r from-transparent via-emerald-500/25 dark:via-emerald-500/20 to-transparent" />
+      <div className="w-full border-t-2 border-dashed border-[rgb(var(--accent-rgb)/0.65)] dark:border-[rgb(var(--accent-rgb)/0.72)] opacity-75 drop-shadow-[0_0_8px_rgb(var(--accent-rgb)/0.45)]" />
     </div>
   );
 }
@@ -69,6 +75,9 @@ export function HomePage() {
   const DirArrow = isRtl ? ArrowLeft : ArrowRight;
   const [featuredCourses, setFeaturedCourses] = useState<CourseSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [graduates, setGraduates] = useState<GraduateItem[]>(() =>
+    getPublishedGraduates(loadLocalGraduates())
+  );
 
   const loadFeaturedCourses = useCallback(async () => {
     try {
@@ -80,18 +89,28 @@ export function HomePage() {
         ...res.courses.filter((c) => !c.isFeatured),
       ];
       setFeaturedCourses(
-        prioritized.slice(0, Math.max(6, settings.featuredCoursesLimit))
+        prioritized.slice(0, Math.max(9, settings.featuredCoursesLimit))
       );
     } catch {
-      setFeaturedCourses([]);
+      // Preserve existing courses on transient network hiccup (zero content flash)
     } finally {
       setLoading(false);
     }
   }, [settings.featuredCoursesLimit]);
 
+  const loadGraduates = useCallback(async () => {
+    try {
+      const res = await fetchAllGraduates();
+      setGraduates(getPublishedGraduates(res.data));
+    } catch {
+      // Preserve existing graduates
+    }
+  }, []);
+
   useEffect(() => {
     void loadFeaturedCourses();
-  }, [loadFeaturedCourses]);
+    void loadGraduates();
+  }, [loadFeaturedCourses, loadGraduates]);
 
   useEffect(() => {
     const onRealtime = (ev: Event) => {
@@ -104,28 +123,43 @@ export function HomePage() {
       ) {
         void loadFeaturedCourses();
       }
+      if (!detail || detail.table === "graduates") {
+        void loadGraduates();
+      }
     };
     window.addEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
     return () => {
       window.removeEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
     };
-  }, [loadFeaturedCourses]);
+  }, [loadFeaturedCourses, loadGraduates]);
 
   const quickJumpLinks = [
-    { href: "#featured-courses", label: t.quickJump.featured },
-    { href: "#departments", label: t.quickJump.departments },
-    { href: "#roadmaps", label: t.quickJump.roadmaps },
+    ...(settings.showFeaturedCoursesSection
+      ? [{ href: "#featured-courses", label: t.quickJump.featured }]
+      : []),
+    ...(settings.showCategoriesSection
+      ? [{ href: "#departments", label: t.quickJump.departments }]
+      : []),
+    ...(settings.showRoadmapsSection
+      ? [{ href: "#roadmaps", label: t.quickJump.roadmaps }]
+      : []),
     { href: "#playground", label: t.quickJump.playground },
-    { href: "#challenges", label: t.quickJump.challenges },
-    { href: "#tech-news", label: t.quickJump.news },
+    ...(settings.showChallengesSection
+      ? [{ href: "#challenges", label: t.quickJump.challenges }]
+      : []),
+    ...(settings.showNewsSection
+      ? [{ href: "#tech-news", label: t.quickJump.news }]
+      : []),
   ];
+
+  const publishedGraduates = graduates;
 
   return (
     <div>
       {/* 1. FULL-VIEWPORT CYBER-MINIMAL HERO (Extended behind transparent Header) */}
       <CyberHero />
 
-      {/* LOWER SECTIONS WRAPPER WITH SUBTLE EMERALD CYBER-GRID */}
+      {/* LOWER SECTIONS WRAPPER */}
       <div
         data-testid="lower-emerald-sections"
         className="lower-emerald-cyber-bg pb-16 md:pb-24"
@@ -149,69 +183,91 @@ export function HomePage() {
           </div>
         </nav>
 
-        {/* 2. FEATURED COURSES (Mobile Horizontal Carousel + Desktop 2x3 Grid) */}
-        <section
-          id="featured-courses"
-          className="scroll-mt-24 mx-auto max-w-[1400px] px-4 py-8 md:py-16 sm:px-6 lg:px-10"
-        >
-          <div className="mb-7 md:mb-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--accent-600)] dark:text-[var(--accent-400)]">
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{t.home.featuredKicker}</span>
-              </span>
-              <h2 className="mt-1.5 text-2xl font-black text-slate-900 dark:text-white sm:text-3xl">
-                {t.home.featuredTitle}
-              </h2>
-              <p className="mt-1.5 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
-                {t.home.featuredSub}
-              </p>
+        {/* 2. FEATURED COURSES (Unified Glassmorphic Panel + Scrollable Peek Viewport) */}
+        {settings.showFeaturedCoursesSection && (
+          <section
+            id="featured-courses"
+            className="scroll-mt-24 w-full max-w-[1840px] mx-auto px-5 py-8 md:py-16 sm:px-8 lg:px-12"
+          >
+            <div className="mb-7 md:mb-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div>
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--accent-600)] dark:text-[var(--accent-400)]">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>{t.home.featuredKicker}</span>
+                </span>
+                <h2 className="mt-1.5 text-2xl font-black text-slate-900 dark:text-white sm:text-3xl">
+                  {language === "en"
+                    ? t.home.featuredTitle
+                    : settings.coursesSectionTitle}
+                </h2>
+                <p className="mt-1.5 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+                  {language === "en"
+                    ? t.home.featuredSub
+                    : settings.coursesSectionSubtitle}
+                </p>
+              </div>
+              <Link
+                href="/courses"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--accent-600)] dark:text-[var(--accent-400)] hover:underline underline-offset-4"
+              >
+                <span>{t.home.filterCatalog}</span>
+                <DirArrow className="h-4 w-4" />
+              </Link>
             </div>
-            <Link
-              href="/courses"
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--accent-600)] dark:text-[var(--accent-400)] hover:underline underline-offset-4"
-            >
-              <span>{t.home.filterCatalog}</span>
-              <DirArrow className="h-4 w-4" />
-            </Link>
-          </div>
 
-          {loading ? (
-            <div className="grid grid-cols-1 gap-7 sm:grid-cols-2 lg:grid-cols-3">
-              {Array.from({ length: 6 }).map((_, idx) => (
+            {loading && featuredCourses.length === 0 ? (
+              <div className="grid grid-cols-1 gap-7 sm:grid-cols-2 lg:grid-cols-3">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="h-96 rounded-2xl border border-slate-300 dark:border-slate-800 bg-[#E2E8F0] dark:bg-slate-900/50 animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : (
+              <div
+                data-testid="courses-glass-panel"
+                className="relative rounded-3xl border border-slate-300/80 dark:border-white/10 bg-slate-200/55 dark:bg-slate-900/35 p-5 sm:p-7 backdrop-blur-md shadow-[0_8px_32px_rgba(0,0,0,0.28)]"
+              >
                 <div
-                  key={idx}
-                  className="h-96 rounded-2xl border border-slate-300 dark:border-slate-800 bg-[#E2E8F0] dark:bg-slate-900/50 animate-pulse"
-                />
-              ))}
-            </div>
-          ) : (
-            <div
-              data-testid="featured-courses-track"
-              className="flex overflow-x-auto snap-x snap-mandatory gap-4 pb-3 -mx-4 px-4 no-scrollbar md:mx-0 md:px-0 md:pb-0 md:grid md:grid-cols-2 lg:grid-cols-3 md:gap-7"
-            >
-              {featuredCourses.slice(0, 6).map((course) => (
-                <div
-                  key={course.id}
-                  className="w-[84vw] max-w-[340px] shrink-0 snap-center md:w-auto md:max-w-none md:shrink"
+                  data-testid="featured-courses-scroll-viewport"
+                  className="md:max-h-[590px] md:overflow-y-auto md:pr-2 custom-lab-scroll"
                 >
-                  <CourseCard course={course} />
+                  <div
+                    data-testid="featured-courses-track"
+                    className="flex overflow-x-auto snap-x snap-mandatory gap-4 pt-3 pb-5 -mx-3 px-3 no-scrollbar md:mx-0 md:px-1 md:pt-3 md:pb-12 md:grid md:grid-cols-2 lg:grid-cols-3 md:gap-7"
+                  >
+                    {featuredCourses.map((course) => (
+                      <div
+                        key={course.id}
+                        className="w-[84vw] max-w-[340px] shrink-0 snap-center md:w-auto md:max-w-none md:shrink"
+                      >
+                        <CourseCard course={course} />
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              ))}
-            </div>
-          )}
+                {featuredCourses.length > 3 && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none hidden md:block absolute inset-x-5 sm:inset-x-7 bottom-5 sm:bottom-7 h-10 rounded-b-2xl bg-gradient-to-t from-slate-200/90 via-slate-200/45 dark:from-slate-950/85 dark:via-slate-950/40 to-transparent"
+                  />
+                )}
+              </div>
+            )}
 
-          {/* Prominent Bottom CTA */}
-          <div className="mt-9 md:mt-12 flex justify-center">
-            <Link
-              href="/courses"
-              className="btn-3d inline-flex items-center gap-2.5 rounded-2xl px-8 py-4 text-sm font-black"
-            >
-              <span>{t.home.viewAllCourses}</span>
-              <DirArrow className="h-4 w-4" />
-            </Link>
-          </div>
-        </section>
+            {/* Prominent Bottom CTA */}
+            <div className="mt-9 md:mt-12 flex justify-center">
+              <Link
+                href="/courses"
+                className="btn-3d inline-flex items-center gap-2.5 rounded-2xl px-8 py-4 text-sm font-black"
+              >
+                <span>{t.home.viewAllCourses}</span>
+                <DirArrow className="h-4 w-4" />
+              </Link>
+            </div>
+          </section>
+        )}
 
         <KineticRibbonDivider />
 
@@ -220,17 +276,21 @@ export function HomePage() {
           <>
             <section
               id="departments"
-              className="scroll-mt-24 mx-auto max-w-[1400px] px-4 py-10 md:py-20 my-2 md:my-4 sm:px-6 lg:px-10"
+              className="scroll-mt-24 w-full max-w-[1840px] mx-auto px-5 py-10 md:py-20 my-2 md:my-4 sm:px-8 lg:px-12"
             >
               <div className="mb-8 md:mb-10 text-center max-w-2xl mx-auto">
                 <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
                   {t.home.departmentsKicker}
                 </span>
                 <h2 className="mt-2 text-2xl font-black text-slate-900 dark:text-white sm:text-3xl">
-                  {t.home.departmentsTitle}
+                  {language === "en"
+                    ? t.home.departmentsTitle
+                    : settings.departmentsSectionTitle}
                 </h2>
                 <p className="mt-2 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
-                  {t.home.departmentsSub}
+                  {language === "en"
+                    ? t.home.departmentsSub
+                    : settings.departmentsSectionSubtitle}
                 </p>
               </div>
 
@@ -274,12 +334,13 @@ export function HomePage() {
 
         {/* 4. INTERACTIVE LEARNING ROADMAPS */}
         {settings.showRoadmapsSection && (
-          <div className="py-10 md:py-16 my-2 md:my-4">
-            <InteractiveRoadmaps />
-          </div>
+          <>
+            <div className="py-10 md:py-16 my-2 md:my-4">
+              <InteractiveRoadmaps />
+            </div>
+            <SectionDivider />
+          </>
         )}
-
-        <SectionDivider />
 
         {/* 5. LIVE CODE PLAYGROUND */}
         <div className="py-10 md:py-16 my-2 md:my-4">
@@ -289,76 +350,196 @@ export function HomePage() {
         <SectionDivider />
 
         {/* 6. DAILY CHALLENGES & SCORING SYSTEM */}
-        <div className="py-10 md:py-16 my-2 md:my-4">
-          <DailyChallengesSection />
-        </div>
-
-        <SectionDivider />
+        {settings.showChallengesSection && (
+          <>
+            <div className="py-10 md:py-16 my-2 md:my-4">
+              <DailyChallengesSection />
+            </div>
+            <SectionDivider />
+          </>
+        )}
 
         {/* 7. PROGRAMMING NEWS SECTION */}
-        <div className="py-10 md:py-16 my-2 md:my-4">
-          <NewsSection compact />
-        </div>
+        {settings.showNewsSection && (
+          <>
+            <div className="py-10 md:py-16 my-2 md:my-4">
+              <NewsSection compact />
+            </div>
+            <SectionDivider />
+          </>
+        )}
 
-        <SectionDivider />
-
-        {/* 8. GRADUATES & ALUMNI (Minimal: Mehrshad Ruhi + Coming Soon) */}
+        {/* 8. GRADUATES & ALUMNI (Supabase Real-time Synced) */}
         {settings.showTestimonialsSection && (
-          <section className="mx-auto max-w-[1400px] px-4 pt-10 md:pt-16 sm:px-6 lg:px-10">
+          <section
+            id="graduates"
+            data-testid="graduates-section"
+            className="w-full max-w-[1840px] mx-auto px-5 pt-10 md:pt-16 sm:px-8 lg:px-12"
+          >
             <div className="mb-8 md:mb-10 text-center max-w-xl mx-auto">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--accent-600)] dark:text-[var(--accent-400)]">
                 <GraduationCap className="h-4 w-4" />
                 <span>{t.home.alumniKicker}</span>
               </span>
               <h2 className="mt-1.5 text-2xl font-black text-slate-900 dark:text-white sm:text-3xl">
-                {t.home.alumniTitle}
+                {language === "en"
+                  ? t.home.alumniTitle
+                  : settings.graduatesSectionTitle}
               </h2>
+              <p className="mt-2 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+                {language === "en"
+                  ? "Real career stories from CodeAcademy alumni"
+                  : settings.graduatesSectionSubtitle}
+              </p>
             </div>
 
-            <div className="mx-auto grid max-w-4xl grid-cols-1 gap-6 md:grid-cols-2">
-              {/* Single Featured Graduate Card: Mehrshad Ruhi */}
-              <div className="cyber-glow-card relative flex flex-col justify-between rounded-2xl border border-[var(--accent-500)]/40 bg-[#E9EFF6] dark:bg-slate-900/80 p-7 shadow-lg">
-                <Quote
-                  className={`h-8 w-8 text-[var(--accent-500)]/25 absolute ${
-                    isRtl ? "left-6" : "right-6"
-                  } top-6`}
-                />
-                <div className="space-y-3">
-                  <span className="inline-block rounded-lg bg-[var(--accent-500)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--accent-700)] dark:text-[var(--accent-300)]">
-                    {t.home.alumniBadge}
-                  </span>
-                  <p className="text-sm leading-loose text-slate-700 dark:text-slate-200">
-                    {t.home.alumniQuote}
+            {publishedGraduates.length >= 2 ? (
+              <div
+                data-testid="graduates-dynamic-grid"
+                className={`mx-auto grid gap-6 ${
+                  publishedGraduates.length >= 3
+                    ? "max-w-6xl grid-cols-1 md:grid-cols-2 lg:grid-cols-3"
+                    : "max-w-4xl grid-cols-1 md:grid-cols-2"
+                }`}
+              >
+                {publishedGraduates.map((grad) => (
+                  <div
+                    key={grad.id}
+                    data-testid="graduate-card"
+                    className="cyber-glow-card relative flex flex-col justify-between rounded-2xl border border-[var(--accent-500)]/40 bg-[#E9EFF6] dark:bg-slate-900/80 p-7 shadow-lg"
+                  >
+                    <Quote
+                      className={`h-8 w-8 text-[var(--accent-500)]/25 absolute ${
+                        isRtl ? "left-6" : "right-6"
+                      } top-6`}
+                    />
+                    <div className="space-y-3">
+                      <span className="inline-block rounded-lg bg-[var(--accent-500)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--accent-700)] dark:text-[var(--accent-300)]">
+                        {grad.company || t.home.alumniBadge}
+                      </span>
+                      <p className="text-sm leading-loose text-slate-700 dark:text-slate-200">
+                        {grad.testimonial}
+                      </p>
+                    </div>
+                    <div className="mt-6 flex items-center gap-3.5 border-t border-slate-300/80 dark:border-slate-800 pt-4">
+                      {grad.avatarUrl ? (
+                        <img
+                          src={grad.avatarUrl}
+                          alt={grad.fullName}
+                          className="h-12 w-12 shrink-0 rounded-2xl object-cover border border-[var(--accent-500)]/30 shadow-md"
+                        />
+                      ) : (
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-600)] text-base font-black text-white shadow-md">
+                          {grad.avatarInitial || grad.fullName.slice(0, 1)}
+                        </div>
+                      )}
+                      <div>
+                        <div className="text-sm font-black text-slate-900 dark:text-white">
+                          {grad.fullName}
+                        </div>
+                        <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                          {grad.roleTitle}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="mx-auto grid max-w-4xl grid-cols-1 gap-6 md:grid-cols-2">
+                {/* Featured Graduate Card (1 published DB graduate or default Mehrshad Ruhi) */}
+                {publishedGraduates.length === 1 ? (
+                  <div
+                    data-testid="graduate-card"
+                    className="cyber-glow-card relative flex flex-col justify-between rounded-2xl border border-[var(--accent-500)]/40 bg-[#E9EFF6] dark:bg-slate-900/80 p-7 shadow-lg"
+                  >
+                    <Quote
+                      className={`h-8 w-8 text-[var(--accent-500)]/25 absolute ${
+                        isRtl ? "left-6" : "right-6"
+                      } top-6`}
+                    />
+                    <div className="space-y-3">
+                      <span className="inline-block rounded-lg bg-[var(--accent-500)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--accent-700)] dark:text-[var(--accent-300)]">
+                        {publishedGraduates[0].company || t.home.alumniBadge}
+                      </span>
+                      <p className="text-sm leading-loose text-slate-700 dark:text-slate-200">
+                        {publishedGraduates[0].testimonial}
+                      </p>
+                    </div>
+                    <div className="mt-6 flex items-center gap-3.5 border-t border-slate-300/80 dark:border-slate-800 pt-4">
+                      {publishedGraduates[0].avatarUrl ? (
+                        <img
+                          src={publishedGraduates[0].avatarUrl}
+                          alt={publishedGraduates[0].fullName}
+                          className="h-12 w-12 shrink-0 rounded-2xl object-cover border border-[var(--accent-500)]/30 shadow-md"
+                        />
+                      ) : (
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-600)] text-base font-black text-white shadow-md">
+                          {publishedGraduates[0].avatarInitial ||
+                            publishedGraduates[0].fullName.slice(0, 1)}
+                        </div>
+                      )}
+                      <div>
+                        <div className="text-sm font-black text-slate-900 dark:text-white">
+                          {publishedGraduates[0].fullName}
+                        </div>
+                        <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                          {publishedGraduates[0].roleTitle}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    data-testid="graduate-card"
+                    className="cyber-glow-card relative flex flex-col justify-between rounded-2xl border border-[var(--accent-500)]/40 bg-[#E9EFF6] dark:bg-slate-900/80 p-7 shadow-lg"
+                  >
+                    <Quote
+                      className={`h-8 w-8 text-[var(--accent-500)]/25 absolute ${
+                        isRtl ? "left-6" : "right-6"
+                      } top-6`}
+                    />
+                    <div className="space-y-3">
+                      <span className="inline-block rounded-lg bg-[var(--accent-500)]/15 px-2.5 py-1 text-[11px] font-bold text-[var(--accent-700)] dark:text-[var(--accent-300)]">
+                        {t.home.alumniBadge}
+                      </span>
+                      <p className="text-sm leading-loose text-slate-700 dark:text-slate-200">
+                        {t.home.alumniQuote}
+                      </p>
+                    </div>
+                    <div className="mt-6 flex items-center gap-3.5 border-t border-slate-300/80 dark:border-slate-800 pt-4">
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-600)] text-base font-black text-white shadow-md">
+                        {language === "en" ? "M" : "م"}
+                      </div>
+                      <div>
+                        <div className="text-sm font-black text-slate-900 dark:text-white">
+                          {t.home.alumniName}
+                        </div>
+                        <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                          {t.home.alumniRole}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Clean Coming Soon Slot (automatically replaced when 2+ published graduates exist) */}
+                <div
+                  data-testid="graduates-coming-soon"
+                  className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-800 bg-[#E2E8F0]/60 dark:bg-slate-900/40 p-8 text-center"
+                >
+                  <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-300 dark:border-slate-700 bg-[#E9EFF6] dark:bg-slate-900 text-slate-500 dark:text-slate-400">
+                    <Clock className="h-6 w-6" />
+                  </div>
+                  <h3 className="text-base font-black text-slate-800 dark:text-slate-200">
+                    {t.home.comingSoonTitle}
+                  </h3>
+                  <p className="mt-2 max-w-xs text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                    {t.home.comingSoonDesc}
                   </p>
                 </div>
-                <div className="mt-6 flex items-center gap-3.5 border-t border-slate-300/80 dark:border-slate-800 pt-4">
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-600)] text-base font-black text-white shadow-md">
-                    {language === "en" ? "M" : "م"}
-                  </div>
-                  <div>
-                    <div className="text-sm font-black text-slate-900 dark:text-white">
-                      {t.home.alumniName}
-                    </div>
-                    <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                      {t.home.alumniRole}
-                    </div>
-                  </div>
-                </div>
               </div>
-
-              {/* Clean Coming Soon Slot */}
-              <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-800 bg-[#E2E8F0]/60 dark:bg-slate-900/40 p-8 text-center">
-                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-300 dark:border-slate-700 bg-[#E9EFF6] dark:bg-slate-900 text-slate-500 dark:text-slate-400">
-                  <Clock className="h-6 w-6" />
-                </div>
-                <h3 className="text-base font-black text-slate-800 dark:text-slate-200">
-                  {t.home.comingSoonTitle}
-                </h3>
-                <p className="mt-2 max-w-xs text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                  {t.home.comingSoonDesc}
-                </p>
-              </div>
-            </div>
+            )}
           </section>
         )}
       </div>

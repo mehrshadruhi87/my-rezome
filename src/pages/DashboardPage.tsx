@@ -1,9 +1,13 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Link, useRouter, useSearchParams } from "../router";
 import { useAuth } from "../context/AuthContext";
 import { useStore } from "../store/useStore";
 import { apiRequest } from "../lib/api";
 import { syncSupabaseAuthSessionToLocalStore } from "../lib/localBackend";
+import {
+  CODEACADEMY_REALTIME_EVENT,
+  type RealtimeSyncEventDetail,
+} from "../lib/realtimeSync";
 import { supabase } from "../lib/supabase";
 import { AuthLoadingGate } from "../components/auth/AuthLoadingGate";
 import {
@@ -53,6 +57,7 @@ export function DashboardPage() {
     user,
     isAuthLoading,
     setUser,
+    refreshAuthUser,
     updateUserPassword,
     logout,
   } = useAuth();
@@ -112,41 +117,69 @@ export function DashboardPage() {
     }
   };
 
-  useEffect(() => {
-    if (isAuthLoading || !user) return;
-    let active = true;
-    setLoadingData(true);
-    setProfileName((prev) => prev || user.name);
-    setProfilePhone((prev) => prev || user.phone || "");
-    setProfileBio((prev) => prev || user.bio || "");
-    syncSupabaseAuthSessionToLocalStore(user);
-    apiRequest<{
-      user: PublicUser;
-      enrolledCourses: EnrolledCourse[];
-      orders: OrderRecord[];
-    }>("/api/student/dashboard")
-      .then((res) => {
-        if (!active) return;
-        setEnrolledCourses(res.enrolledCourses);
-        setOrders(res.orders);
-        setProfileName(res.user.name);
-        setProfilePhone(res.user.phone || "");
-        setProfileBio(res.user.bio || "");
-      })
-      .catch((err) => {
-        if (!active) return;
-        // Never force-logout the active Supabase Auth user on secondary API 401/404 errors
+  const hasLoadedOnceRef = React.useRef(false);
+  const userRef = React.useRef(user);
+  userRef.current = user;
+
+  const loadDashboardData = useCallback(async () => {
+    const activeUser = userRef.current;
+    if (!activeUser) return;
+    syncSupabaseAuthSessionToLocalStore(activeUser);
+    try {
+      const res = await apiRequest<{
+        user: PublicUser;
+        enrolledCourses: EnrolledCourse[];
+        orders: OrderRecord[];
+      }>("/api/student/dashboard");
+      setEnrolledCourses(res.enrolledCourses);
+      setOrders(res.orders);
+      setProfileName(res.user.name);
+      setProfilePhone(res.user.phone || "");
+      setProfileBio(res.user.bio || "");
+    } catch (err) {
+      if (!hasLoadedOnceRef.current) {
         toast.error(
           err instanceof Error ? err.message : "خطا در بارگذاری اطلاعات پنل"
         );
-      })
-      .finally(() => {
-        if (active) setLoadingData(false);
-      });
-    return () => {
-      active = false;
+      }
+    } finally {
+      hasLoadedOnceRef.current = true;
+      setLoadingData(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isAuthLoading || !user) return;
+    if (!hasLoadedOnceRef.current) {
+      setLoadingData(true);
+    }
+    setProfileName((prev) => prev || user.name);
+    setProfilePhone((prev) => prev || user.phone || "");
+    setProfileBio((prev) => prev || user.bio || "");
+    void loadDashboardData();
+  }, [isAuthLoading, user?.id, loadDashboardData]);
+
+  // Refresh latest instructor approval / enrollment status from Supabase on mount & live realtime changes
+  useEffect(() => {
+    if (isAuthLoading || !user) return;
+    void refreshAuthUser();
+    const onRealtime = (ev: Event) => {
+      const detail = (ev as CustomEvent<RealtimeSyncEventDetail>).detail;
+      if (
+        !detail ||
+        detail.table === "orders" ||
+        detail.table === "users" ||
+        detail.table === "courses" ||
+        detail.table === "instructors"
+      ) {
+        void loadDashboardData();
+      }
     };
-  }, [isAuthLoading, user]);
+    window.addEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
+    return () => {
+      window.removeEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
+    };
+  }, [isAuthLoading, user?.id, loadDashboardData, refreshAuthUser]);
 
   useEffect(() => {
     if (!isAuthLoading && user && activeTab === "profile") {
@@ -185,15 +218,20 @@ export function DashboardPage() {
     setSavingProfile(true);
     try {
       const trimmedName = profileName.trim();
-      const { error: sbError } = await supabase.auth.updateUser({
-        data: {
-          full_name: trimmedName,
-          phone: profilePhone.trim(),
-          bio: profileBio.trim(),
-        },
-      });
-      if (sbError) {
-        throw new Error(sbError.message);
+      // Sync Supabase Auth metadata if an active Supabase Auth session exists (non-blocking for app-session users)
+      try {
+        const { data: sessionRes } = await supabase.auth.getSession();
+        if (sessionRes?.session?.user) {
+          await supabase.auth.updateUser({
+            data: {
+              full_name: trimmedName,
+              phone: profilePhone.trim(),
+              bio: profileBio.trim(),
+            },
+          });
+        }
+      } catch {
+        // Non-blocking: still persist profile via app session store & public.users
       }
       const res = await apiRequest<{ user: PublicUser }>("/api/profile", {
         method: "PUT",
@@ -314,7 +352,7 @@ export function DashboardPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1400px] px-4 py-10 sm:px-6 lg:px-10 space-y-8">
+    <div className="w-full max-w-[1840px] mx-auto px-5 py-10 sm:px-8 lg:px-12 space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-300 dark:border-slate-800 pb-6">
         <div>
           <h1 className="text-2xl font-black text-slate-900 dark:text-white">

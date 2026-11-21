@@ -212,7 +212,7 @@ test("Instructor registration requires admin approval before course publishing",
     storage
   );
 
-  assert.equal(created.course.fullAccess, true);
+  assert.equal(created.course.fullAccess, false);
   assert.equal(created.course.instructorSharePercent, 75);
   assert.equal(created.course.instructorDiscountPercent, 5);
 });

@@ -1,4 +1,5 @@
 import type {
+  InstructorStatus,
   OrderItemRecord,
   OrderRecord,
   OrderStatus,
@@ -14,6 +15,7 @@ export interface SupabaseUserRow {
   password: string;
   role: string;
   enrolled_courses: unknown;
+  instructor_status?: string | null;
   created_at: string;
 }
 
@@ -108,12 +110,105 @@ export function mergeEnrolledCourses(
   );
 }
 
+export function normalizeInstructorStatus(
+  raw: unknown
+): InstructorStatus | undefined {
+  const normalized = String(raw ?? "").toLowerCase().trim();
+  if (
+    normalized === "approved" ||
+    normalized === "pending" ||
+    normalized === "rejected"
+  ) {
+    return normalized;
+  }
+  return undefined;
+}
+
+export function resolveInstructorApprovalState(params: {
+  email?: string | null;
+  authMetaRole?: unknown;
+  authMetaStatus?: unknown;
+  userRow?: Partial<SupabaseUserRow> | null;
+  instructorRow?: Partial<SupabaseInstructorRow> | null;
+  adminEmail?: string;
+}): { role: UserRole; instructorStatus?: InstructorStatus } {
+  const adminEmail = (params.adminEmail || "mehrshadruhi87@gmail.com")
+    .toLowerCase()
+    .trim();
+  const normalizedEmail = String(params.email || params.userRow?.email || "")
+    .toLowerCase()
+    .trim();
+
+  const userRowRole = params.userRow?.role
+    ? normalizeRole(params.userRow.role)
+    : undefined;
+
+  if (normalizedEmail === adminEmail || userRowRole === "ADMIN") {
+    return { role: "ADMIN", instructorStatus: "approved" };
+  }
+
+  // Authoritative database truth from `instructors` and `users` tables ALWAYS overrides stale JWT metadata
+  const instStatus = normalizeInstructorStatus(params.instructorRow?.status);
+  const userRowStatus = normalizeInstructorStatus(
+    params.userRow?.instructor_status
+  );
+
+  if (instStatus === "approved" || userRowStatus === "approved") {
+    return { role: "INSTRUCTOR", instructorStatus: "approved" };
+  }
+
+  if (instStatus === "rejected" || userRowStatus === "rejected") {
+    return {
+      role: userRowRole === "INSTRUCTOR" ? "INSTRUCTOR" : "STUDENT",
+      instructorStatus: "rejected",
+    };
+  }
+
+  if (instStatus === "pending" || userRowStatus === "pending") {
+    return { role: "INSTRUCTOR", instructorStatus: "pending" };
+  }
+
+  // If `users.role` is already INSTRUCTOR in DB and no pending/rejected record exists, treat as approved
+  if (userRowRole === "INSTRUCTOR") {
+    return { role: "INSTRUCTOR", instructorStatus: "approved" };
+  }
+
+  const metaStatus = normalizeInstructorStatus(params.authMetaStatus);
+  const metaRole = params.authMetaRole
+    ? normalizeRole(params.authMetaRole)
+    : undefined;
+
+  if (metaStatus === "approved") {
+    return { role: "INSTRUCTOR", instructorStatus: "approved" };
+  }
+  if (metaStatus === "pending") {
+    return { role: "INSTRUCTOR", instructorStatus: "pending" };
+  }
+  if (metaStatus === "rejected") {
+    return {
+      role: metaRole === "INSTRUCTOR" ? "INSTRUCTOR" : "STUDENT",
+      instructorStatus: "rejected",
+    };
+  }
+
+  const resolvedRole = userRowRole ?? metaRole ?? "STUDENT";
+  return {
+    role: resolvedRole,
+    instructorStatus: resolvedRole === "INSTRUCTOR" ? "approved" : undefined,
+  };
+}
+
 export function mapSupabaseUserToPublicUser(row: SupabaseUserRow): PublicUser {
+  const role = normalizeRole(row.role);
+  const instructorStatus =
+    normalizeInstructorStatus(row.instructor_status) ??
+    (role === "INSTRUCTOR" ? "approved" : undefined);
   return {
     id: String(row.id),
     name: String(row.name || "کاربر"),
     email: String(row.email || "").toLowerCase().trim(),
-    role: normalizeRole(row.role),
+    role,
+    instructorStatus,
     phone: null,
     bio: null,
     isActive: true,
@@ -216,7 +311,7 @@ export async function fetchSupabaseUserByEmail(
     const normalized = email.toLowerCase().trim();
     const { data, error } = await client
       .from("users")
-      .select("id, name, email, password, role, enrolled_courses, created_at")
+      .select("*")
       .eq("email", normalized)
       .maybeSingle();
 
@@ -240,7 +335,7 @@ export async function fetchSupabaseUserById(
   try {
     const { data, error } = await client
       .from("users")
-      .select("id, name, email, password, role, enrolled_courses, created_at")
+      .select("*")
       .eq("id", id)
       .maybeSingle();
 
@@ -264,7 +359,7 @@ export async function fetchAllSupabaseUsers(): Promise<
   try {
     const { data, error } = await client
       .from("users")
-      .select("id, name, email, password, role, enrolled_courses, created_at")
+      .select("*")
       .order("created_at", { ascending: false });
 
     if (error) {
@@ -285,19 +380,36 @@ export async function insertSupabaseUser(
   const client = getSupabaseClient();
   if (!client) return { ok: false, message: "Supabase client disabled" };
   try {
+    const basePayload: Record<string, unknown> = {
+      id: row.id,
+      name: row.name,
+      email: row.email.toLowerCase().trim(),
+      password: row.password,
+      role: row.role,
+      enrolled_courses: normalizeEnrolledCourses(row.enrolled_courses),
+      created_at: row.created_at,
+    };
+    const payloadWithStatus =
+      row.instructor_status !== undefined
+        ? { ...basePayload, instructor_status: row.instructor_status }
+        : basePayload;
+
     const { data, error } = await client
       .from("users")
-      .insert({
-        id: row.id,
-        name: row.name,
-        email: row.email.toLowerCase().trim(),
-        password: row.password,
-        role: row.role,
-        enrolled_courses: normalizeEnrolledCourses(row.enrolled_courses),
-        created_at: row.created_at,
-      })
-      .select("id, name, email, password, role, enrolled_courses, created_at")
+      .insert(payloadWithStatus)
+      .select("*")
       .single();
+
+    if (error && row.instructor_status !== undefined) {
+      const retry = await client
+        .from("users")
+        .insert(basePayload)
+        .select("*")
+        .single();
+      if (!retry.error) {
+        return { ok: true, data: (retry.data as SupabaseUserRow) ?? row };
+      }
+    }
 
     if (error) {
       return { ok: false, code: error.code, message: error.message };
@@ -314,7 +426,10 @@ export async function insertSupabaseUser(
 export async function updateSupabaseUserById(
   id: string,
   patch: Partial<
-    Pick<SupabaseUserRow, "name" | "password" | "role" | "enrolled_courses">
+    Pick<
+      SupabaseUserRow,
+      "name" | "password" | "role" | "enrolled_courses" | "instructor_status"
+    >
   >
 ): Promise<SupabaseResult<SupabaseUserRow | null>> {
   const client = getSupabaseClient();
@@ -324,6 +439,9 @@ export async function updateSupabaseUserById(
     if (patch.name !== undefined) payload.name = patch.name;
     if (patch.password !== undefined) payload.password = patch.password;
     if (patch.role !== undefined) payload.role = patch.role;
+    if (patch.instructor_status !== undefined) {
+      payload.instructor_status = patch.instructor_status;
+    }
     if (patch.enrolled_courses !== undefined) {
       payload.enrolled_courses = normalizeEnrolledCourses(
         patch.enrolled_courses
@@ -334,8 +452,27 @@ export async function updateSupabaseUserById(
       .from("users")
       .update(payload)
       .eq("id", id)
-      .select("id, name, email, password, role, enrolled_courses, created_at")
+      .select("*")
       .maybeSingle();
+
+    if (error && patch.instructor_status !== undefined) {
+      const fallbackPayload = { ...payload };
+      delete fallbackPayload.instructor_status;
+      if (Object.keys(fallbackPayload).length > 0) {
+        const retry = await client
+          .from("users")
+          .update(fallbackPayload)
+          .eq("id", id)
+          .select("*")
+          .maybeSingle();
+        if (!retry.error) {
+          return {
+            ok: true,
+            data: (retry.data as SupabaseUserRow | null) ?? null,
+          };
+        }
+      }
+    }
 
     if (error) {
       return { ok: false, code: error.code, message: error.message };
@@ -352,7 +489,10 @@ export async function updateSupabaseUserById(
 export async function updateSupabaseUserByEmail(
   email: string,
   patch: Partial<
-    Pick<SupabaseUserRow, "name" | "password" | "role" | "enrolled_courses">
+    Pick<
+      SupabaseUserRow,
+      "name" | "password" | "role" | "enrolled_courses" | "instructor_status"
+    >
   >
 ): Promise<SupabaseResult<SupabaseUserRow | null>> {
   const client = getSupabaseClient();
@@ -362,18 +502,41 @@ export async function updateSupabaseUserByEmail(
     if (patch.name !== undefined) payload.name = patch.name;
     if (patch.password !== undefined) payload.password = patch.password;
     if (patch.role !== undefined) payload.role = patch.role;
+    if (patch.instructor_status !== undefined) {
+      payload.instructor_status = patch.instructor_status;
+    }
     if (patch.enrolled_courses !== undefined) {
       payload.enrolled_courses = normalizeEnrolledCourses(
         patch.enrolled_courses
       );
     }
 
+    const normalizedEmail = email.toLowerCase().trim();
     const { data, error } = await client
       .from("users")
       .update(payload)
-      .eq("email", email.toLowerCase().trim())
-      .select("id, name, email, password, role, enrolled_courses, created_at")
+      .eq("email", normalizedEmail)
+      .select("*")
       .maybeSingle();
+
+    if (error && patch.instructor_status !== undefined) {
+      const fallbackPayload = { ...payload };
+      delete fallbackPayload.instructor_status;
+      if (Object.keys(fallbackPayload).length > 0) {
+        const retry = await client
+          .from("users")
+          .update(fallbackPayload)
+          .eq("email", normalizedEmail)
+          .select("*")
+          .maybeSingle();
+        if (!retry.error) {
+          return {
+            ok: true,
+            data: (retry.data as SupabaseUserRow | null) ?? null,
+          };
+        }
+      }
+    }
 
     if (error) {
       return { ok: false, code: error.code, message: error.message };
@@ -715,6 +878,95 @@ export async function updateSupabaseInstructorStatus(
   }
 }
 
+export async function fetchSupabaseInstructorByUserOrEmail(
+  userId?: string | null,
+  email?: string | null
+): Promise<SupabaseResult<SupabaseInstructorRow | null>> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, message: "Supabase client disabled" };
+  try {
+    const cleanEmail = String(email || "").toLowerCase().trim();
+    if (cleanEmail) {
+      const byEmail = await client
+        .from("instructors")
+        .select("*")
+        .eq("email", cleanEmail)
+        .maybeSingle();
+      if (!byEmail.error && byEmail.data) {
+        return { ok: true, data: byEmail.data as SupabaseInstructorRow };
+      }
+    }
+    if (userId) {
+      const byUser = await client
+        .from("instructors")
+        .select("*")
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!byUser.error && byUser.data) {
+        return { ok: true, data: byUser.data as SupabaseInstructorRow };
+      }
+    }
+    return { ok: true, data: null };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : "Supabase fetch failed",
+    };
+  }
+}
+
+export async function approveOrUpdateInstructorInSupabase(params: {
+  instructorId: string;
+  userId?: string | null;
+  email?: string | null;
+  status: InstructorStatus;
+  rejectionReason?: string | null;
+}): Promise<{
+  instructor: SupabaseInstructorRow | null;
+  user: SupabaseUserRow | null;
+}> {
+  const instRes = await updateSupabaseInstructorStatus(
+    params.instructorId,
+    params.status,
+    params.rejectionReason
+  );
+
+  const nextRole: UserRole =
+    params.status === "approved" ? "INSTRUCTOR" : "STUDENT";
+  const userPatch = {
+    role: nextRole,
+    instructor_status: params.status,
+  };
+
+  let updatedUser: SupabaseUserRow | null = null;
+  const resolvedEmail = String(
+    (instRes.ok ? instRes.data?.email : undefined) || params.email || ""
+  )
+    .toLowerCase()
+    .trim();
+  const resolvedUserId = String(
+    (instRes.ok ? instRes.data?.user_id : undefined) || params.userId || ""
+  ).trim();
+
+  if (resolvedEmail) {
+    const byEmail = await updateSupabaseUserByEmail(resolvedEmail, userPatch);
+    if (byEmail.ok && byEmail.data) {
+      updatedUser = byEmail.data;
+    }
+  }
+  if (resolvedUserId) {
+    const byId = await updateSupabaseUserById(resolvedUserId, userPatch);
+    if (byId.ok && byId.data) {
+      updatedUser = byId.data;
+    }
+  }
+
+  return {
+    instructor: instRes.ok ? instRes.data : null,
+    user: updatedUser,
+  };
+}
+
 // --- NEWS (public.news) ---
 export interface SupabaseNewsRow {
   id: string;
@@ -1000,15 +1252,18 @@ export async function insertSupabaseCourseReviewRecord(
   const client = getSupabaseClient();
   if (!client) return { ok: false, message: "Supabase client disabled" };
 
+  const statusNormalized = String(row.status || "pending").toLowerCase();
   const basePayload = {
     course_id: row.course_id,
     user_id: row.user_id,
     user_name: row.user_name,
+    author_role: row.author_role || "STUDENT",
     rating: Math.min(5, Math.max(1, Number(row.rating) || 5)),
     comment: row.comment,
+    status: statusNormalized,
   };
 
-  // 1. Try inserting into public.course_reviews with explicit id & created_at
+  // 1. Try inserting into public.course_reviews with explicit id, status & created_at
   try {
     const { data, error } = await client
       .from("course_reviews")
@@ -1027,7 +1282,7 @@ export async function insertSupabaseCourseReviewRecord(
       };
     }
 
-    // 2. Retry without id/created_at in case table uses auto-generated UUID/serial id or strict defaults
+    // 2. Retry without id/created_at in case table uses auto-generated UUID/serial defaults
     const retry = await client
       .from("course_reviews")
       .insert(basePayload)
@@ -1054,7 +1309,7 @@ export async function insertSupabaseCourseReviewRecord(
       author_role: row.author_role || "STUDENT",
       rating: basePayload.rating,
       comment: row.comment,
-      status: row.status || "APPROVED",
+      status: statusNormalized.toUpperCase(),
       created_at: row.created_at,
     });
     if (legacy.ok) {

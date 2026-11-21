@@ -41,7 +41,7 @@ export function KineticRibbonDivider() {
     <div
       data-testid="kinetic-ribbon-divider"
       aria-hidden="true"
-      className="w-full py-2.5 my-4 relative overflow-hidden border-y border-slate-300/75 dark:border-white/10 bg-[#E9EFF6]/60 dark:bg-slate-950/50 select-none pointer-events-none"
+      className="w-full py-2.5 my-4 relative overflow-hidden border-y-2 border-dashed border-[rgb(var(--accent-rgb)/0.65)] dark:border-[rgb(var(--accent-rgb)/0.72)] shadow-[0_0_22px_-8px_rgb(var(--accent-rgb)/0.45)] bg-[#E9EFF6]/60 dark:bg-slate-950/50 select-none pointer-events-none"
     >
       {/* Subtle Centered Ambient Glow (Synced to Active Accent) */}
       <div

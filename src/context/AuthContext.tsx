@@ -19,13 +19,21 @@ import {
   validateAuthPassword,
 } from "../lib/supabaseAuth";
 import {
+  fetchSupabaseInstructorByUserOrEmail,
   fetchSupabaseUserByEmail,
+  fetchSupabaseUserById,
   insertSupabaseUser,
   normalizeEnrolledCourses,
-  normalizeRole,
+  resolveInstructorApprovalState,
 } from "../lib/supabaseStore";
 import {
+  extractSiteSettingsPayload,
+  fetchSupabaseSiteSettings,
+} from "../lib/supabaseAdminSync";
+import {
+  readCachedAppSessionUser,
   recordInstructorApplicationForSupabaseUser,
+  setActiveAppSessionUser,
   syncSupabaseAuthSessionToLocalStore,
 } from "../lib/localBackend";
 import {
@@ -38,6 +46,10 @@ import {
   loadUserPreferences,
 } from "../utils/userPreferences";
 import { subscribeCodeAcademyRealtime } from "../lib/supabaseRealtime";
+import {
+  CODEACADEMY_REALTIME_EVENT,
+  type RealtimeSyncEventDetail,
+} from "../lib/realtimeSync";
 
 interface AuthContextValue {
   user: PublicUser | null;
@@ -49,6 +61,7 @@ interface AuthContextValue {
   isPasswordRecoveryOpen: boolean;
   closePasswordRecovery: () => void;
   refreshBootstrap: () => Promise<void>;
+  refreshAuthUser: () => Promise<PublicUser | null>;
   login: (email: string, password: string) => Promise<PublicUser>;
   register: (payload: {
     name: string;
@@ -68,29 +81,86 @@ interface AuthContextValue {
   updateUserPassword: (newPassword: string) => Promise<void>;
   logout: () => Promise<void>;
   setUser: (user: PublicUser | null) => void;
-  previewSettings: (next: PlatformSettings) => void;
+  previewSettings: (next: PlatformSettings, forcePreview?: boolean) => void;
   updateSettingsState: (next: PlatformSettings) => void;
+}
+
+function arePublicUsersEqual(
+  a: PublicUser | null,
+  b: PublicUser | null
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.id === b.id &&
+    a.name === b.name &&
+    a.email === b.email &&
+    a.role === b.role &&
+    (a.phone ?? null) === (b.phone ?? null) &&
+    (a.bio ?? null) === (b.bio ?? null) &&
+    (a.avatarUrl ?? null) === (b.avatarUrl ?? null) &&
+    (a.instructorStatus ?? null) === (b.instructorStatus ?? null) &&
+    Boolean(a.isActive ?? true) === Boolean(b.isActive ?? true)
+  );
+}
+
+function areStringArraysEqual(a: string[], b: string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<PublicUser | null>(null);
+  const initialCached = useMemo(() => readCachedAppSessionUser(), []);
+  const [user, setUserRaw] = useState<PublicUser | null>(
+    () => initialCached?.user ?? null
+  );
   const [categories, setCategories] = useState<CategoryItem[]>([]);
-  const [enrolledCourseIds, setEnrolledCourseIds] = useState<string[]>([]);
+  const [enrolledCourseIds, setEnrolledCourseIdsRaw] = useState<string[]>(
+    () => initialCached?.enrolledCourseIds ?? []
+  );
   const [settings, setSettings] = useState<PlatformSettings>(
     DEFAULT_PLATFORM_SETTINGS
   );
-  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [isAuthLoading, setIsAuthLoading] = useState(!initialCached?.user);
   const [isPasswordRecoveryOpen, setIsPasswordRecoveryOpen] = useState(false);
 
-  const userRef = useRef<PublicUser | null>(null);
+  const userRef = useRef<PublicUser | null>(user);
   userRef.current = user;
   const recoveryDismissedRef = useRef(false);
+  const lastLiveSettingsAtRef = useRef(0);
+  const forcePreviewRef = useRef(false);
+
+  // Keep localBackend's active app session synced with React state
+  useEffect(() => {
+    setActiveAppSessionUser(user);
+  }, [user]);
+
+  const setUser = useCallback((next: PublicUser | null) => {
+    setActiveAppSessionUser(next);
+    setUserRaw((prev) => (arePublicUsersEqual(prev, next) ? prev : next));
+  }, []);
+
+  const setEnrolledCourseIds = useCallback((next: string[]) => {
+    setEnrolledCourseIdsRaw((prev) =>
+      areStringArraysEqual(prev, next) ? prev : next
+    );
+  }, []);
 
   useEffect(() => {
-    applyPlatformSettingsToDocument(settings);
-    applyUserPreferencesToDocument(loadUserPreferences());
+    const forcePreview = forcePreviewRef.current;
+    forcePreviewRef.current = false;
+    applyPlatformSettingsToDocument(settings, { forcePreview });
+    if (!forcePreview) {
+      applyUserPreferencesToDocument(loadUserPreferences(), {
+        respectAdminPalette: true,
+      });
+    }
   }, [settings]);
 
   const hydrateFromSupabaseUser = useCallback(
@@ -102,30 +172,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return null;
       }
 
-      let publicUser = mapSupabaseAuthUserToPublicUser(authUser);
+      const basePublicUser = mapSupabaseAuthUserToPublicUser(authUser);
+      let publicUser: PublicUser = basePublicUser;
       let externalEnrolled: string[] = [];
 
-      // Best-effort profile/enrollment enrichment from public.users without blocking auth
-      if (publicUser.email) {
-        try {
-          const rowRes = await fetchSupabaseUserByEmail(publicUser.email);
-          if (rowRes.ok && rowRes.data) {
-            externalEnrolled = normalizeEnrolledCourses(
-              rowRes.data.enrolled_courses
-            );
-            const tableRole = normalizeRole(rowRes.data.role);
-            publicUser = mapSupabaseAuthUserToPublicUser(authUser, {
-              role:
-                publicUser.role === "ADMIN"
-                  ? "ADMIN"
-                  : tableRole !== "STUDENT"
-                  ? tableRole
-                  : publicUser.role,
-            });
-          }
-        } catch {
-          // Non-blocking: Supabase Auth user remains authoritative
+      // Always fetch live authoritative status from BOTH `users` and `instructors` tables
+      try {
+        const [userByEmailRes, userByIdRes, instRes] = await Promise.all([
+          basePublicUser.email
+            ? fetchSupabaseUserByEmail(basePublicUser.email)
+            : Promise.resolve({ ok: false as const, message: "no email" }),
+          basePublicUser.id
+            ? fetchSupabaseUserById(basePublicUser.id)
+            : Promise.resolve({ ok: false as const, message: "no id" }),
+          fetchSupabaseInstructorByUserOrEmail(
+            basePublicUser.id,
+            basePublicUser.email
+          ),
+        ]);
+
+        const userRow =
+          (userByEmailRes.ok && userByEmailRes.data) ||
+          (userByIdRes.ok && userByIdRes.data) ||
+          null;
+        const instructorRow = instRes.ok ? instRes.data : null;
+
+        if (userRow) {
+          externalEnrolled = normalizeEnrolledCourses(userRow.enrolled_courses);
         }
+
+        const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+        const resolved = resolveInstructorApprovalState({
+          email: basePublicUser.email,
+          authMetaRole: meta.role,
+          authMetaStatus: meta.instructor_status,
+          userRow,
+          instructorRow,
+        });
+
+        publicUser = {
+          ...basePublicUser,
+          name:
+            (userRow?.name && String(userRow.name).trim()) ||
+            basePublicUser.name,
+          role: resolved.role,
+          instructorStatus: resolved.instructorStatus,
+        };
+      } catch {
+        // Non-blocking: fall back to base Supabase Auth user if offline
       }
 
       const mergedEnrolled = syncSupabaseAuthSessionToLocalStore(
@@ -139,19 +233,84 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const refreshBootstrap = useCallback(async () => {
+  const refreshAuthUser = useCallback(async (): Promise<PublicUser | null> => {
     try {
-      const data = await apiRequest<{
-        categories: CategoryItem[];
-        enrolledCourseIds: string[];
-        settings?: PlatformSettings;
-      }>("/api/bootstrap");
+      const { data: sessionData } = await supabase.auth.getSession();
+      const sessionUser = sessionData?.session?.user ?? null;
+      if (sessionUser) {
+        return await hydrateFromSupabaseUser(sessionUser);
+      }
+      const current = userRef.current;
+      if (!current) return null;
+
+      const [userByEmailRes, userByIdRes, instRes] = await Promise.all([
+        current.email
+          ? fetchSupabaseUserByEmail(current.email)
+          : Promise.resolve({ ok: false as const, message: "no email" }),
+        current.id
+          ? fetchSupabaseUserById(current.id)
+          : Promise.resolve({ ok: false as const, message: "no id" }),
+        fetchSupabaseInstructorByUserOrEmail(current.id, current.email),
+      ]);
+
+      const userRow =
+        (userByEmailRes.ok && userByEmailRes.data) ||
+        (userByIdRes.ok && userByIdRes.data) ||
+        null;
+      const instructorRow = instRes.ok ? instRes.data : null;
+
+      const resolved = resolveInstructorApprovalState({
+        email: current.email,
+        authMetaRole: current.role,
+        authMetaStatus: current.instructorStatus,
+        userRow,
+        instructorRow,
+      });
+
+      const nextUser: PublicUser = {
+        ...current,
+        name: (userRow?.name && String(userRow.name).trim()) || current.name,
+        role: resolved.role,
+        instructorStatus: resolved.instructorStatus,
+      };
+      const externalEnrolled = userRow
+        ? normalizeEnrolledCourses(userRow.enrolled_courses)
+        : [];
+      const mergedEnrolled = syncSupabaseAuthSessionToLocalStore(
+        nextUser,
+        externalEnrolled
+      );
+      setUser(nextUser);
+      setEnrolledCourseIds(mergedEnrolled);
+      return nextUser;
+    } catch {
+      return userRef.current;
+    }
+  }, [hydrateFromSupabaseUser]);
+
+  const refreshBootstrap = useCallback(async () => {
+    const startedAt = Date.now();
+    try {
+      const [data, remoteSettingsRes] = await Promise.all([
+        apiRequest<{
+          categories: CategoryItem[];
+          enrolledCourseIds: string[];
+          settings?: PlatformSettings;
+        }>("/api/bootstrap"),
+        fetchSupabaseSiteSettings().catch(() => ({ ok: false, data: null })),
+      ]);
       setCategories(data.categories);
       if (userRef.current && Array.isArray(data.enrolledCourseIds)) {
         setEnrolledCourseIds(data.enrolledCourseIds);
       }
-      if (data.settings) {
-        setSettings(mergePlatformSettings(data.settings));
+      if (lastLiveSettingsAtRef.current <= startedAt) {
+        const mergedSettings = mergePlatformSettings({
+          ...(data.settings ?? {}),
+          ...(remoteSettingsRes.ok && remoteSettingsRes.data
+            ? remoteSettingsRes.data
+            : {}),
+        });
+        setSettings(mergedSettings);
       }
     } catch {
       // Keep current catalog/settings state on transient failure
@@ -179,16 +338,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (recoveryInInitialUrl && !recoveryDismissedRef.current) {
             setIsPasswordRecoveryOpen(true);
           }
-        } else if (!userRef.current) {
-          // Only clear state if no user was already hydrated by onAuthStateChange
-          await hydrateFromSupabaseUser(null);
+        } else if (userRef.current) {
+          // Keep existing cached/app session alive and refresh live role/enrollments from Supabase public tables
+          await refreshAuthUser();
+        } else {
+          const cachedSession = readCachedAppSessionUser();
+          if (cachedSession?.user) {
+            syncSupabaseAuthSessionToLocalStore(
+              cachedSession.user,
+              cachedSession.enrolledCourseIds
+            );
+            setUser(cachedSession.user);
+            setEnrolledCourseIds(cachedSession.enrolledCourseIds);
+          }
         }
       } catch {
         // Never force-logout an already-hydrated session on transient network failure
         if (mounted && !userRef.current) {
-          syncSupabaseAuthSessionToLocalStore(null);
-          setUser(null);
-          setEnrolledCourseIds([]);
+          const cachedSession = readCachedAppSessionUser();
+          if (!cachedSession?.user) {
+            syncSupabaseAuthSessionToLocalStore(null);
+            setUser(null);
+            setEnrolledCourseIds([]);
+          }
         }
       } finally {
         if (mounted) {
@@ -246,25 +418,85 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // to avoid racing getSession() or wiping sessions during navigation/iframe transitions.
     });
 
-    const unsubscribeRealtime = subscribeCodeAcademyRealtime((table) => {
+    const handleLiveTableSync = (
+      table: string,
+      newRecord?: Record<string, unknown> | null
+    ) => {
       if (!mounted) return;
+      if (table === "site_settings") {
+        const directPayload = extractSiteSettingsPayload(newRecord);
+        if (directPayload) {
+          lastLiveSettingsAtRef.current = Date.now();
+          setSettings((prev) =>
+            mergePlatformSettings({ ...prev, ...directPayload })
+          );
+          return;
+        }
+        void fetchSupabaseSiteSettings()
+          .then((res) => {
+            if (mounted && res.ok && res.data) {
+              lastLiveSettingsAtRef.current = Date.now();
+              setSettings((prev) =>
+                mergePlatformSettings({ ...prev, ...res.data! })
+              );
+            }
+          })
+          .catch(() => {});
+        return;
+      }
+
+      if (table === "users" || table === "instructors" || table === "orders") {
+        if (userRef.current) {
+          void refreshAuthUser();
+        }
+        if (table === "orders") {
+          void refreshBootstrap();
+        }
+        return;
+      }
+
       if (
-        table === "site_settings" ||
         table === "courses" ||
         table === "course_reviews" ||
+        table === "categories" ||
         table === "discount_codes" ||
         table === "promo_codes"
       ) {
         void refreshBootstrap();
       }
-    });
+    };
+
+    const unsubscribeRealtime = subscribeCodeAcademyRealtime(
+      (table, payload) => {
+        handleLiveTableSync(table, payload?.newRecord ?? null);
+      }
+    );
+
+    const onWindowRealtime = (ev: Event) => {
+      const detail = (ev as CustomEvent<RealtimeSyncEventDetail>).detail;
+      if (!detail?.table) return;
+      // Only handle local/broadcast events here (supabase events already handled above)
+      if (detail.source !== "supabase") {
+        handleLiveTableSync(detail.table, detail.newRecord ?? null);
+      }
+    };
+
+    if (typeof window !== "undefined") {
+      window.addEventListener(CODEACADEMY_REALTIME_EVENT, onWindowRealtime);
+    }
 
     return () => {
       mounted = false;
       subscription.unsubscribe();
       unsubscribeRealtime();
+      if (typeof window !== "undefined") {
+        window.removeEventListener(
+          CODEACADEMY_REALTIME_EVENT,
+          onWindowRealtime
+        );
+      }
     };
-  }, [hydrateFromSupabaseUser, refreshBootstrap]);
+  }, [hydrateFromSupabaseUser, refreshAuthUser, refreshBootstrap]);
 
   const login = useCallback(
     async (email: string, password: string): Promise<PublicUser> => {
@@ -556,12 +788,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const previewSettings = useCallback((next: PlatformSettings) => {
-    setSettings(mergePlatformSettings(next));
-  }, []);
+  const previewSettings = useCallback(
+    (next: PlatformSettings, forcePreview = true) => {
+      const merged = mergePlatformSettings(next);
+      forcePreviewRef.current = forcePreview;
+      applyPlatformSettingsToDocument(merged, { forcePreview });
+      setSettings(merged);
+    },
+    []
+  );
 
   const updateSettingsState = useCallback((next: PlatformSettings) => {
-    setSettings(mergePlatformSettings(next));
+    const merged = mergePlatformSettings(next);
+    lastLiveSettingsAtRef.current = Date.now();
+    setSettings(merged);
   }, []);
 
   const value = useMemo(
@@ -575,6 +815,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isPasswordRecoveryOpen,
       closePasswordRecovery,
       refreshBootstrap,
+      refreshAuthUser,
       login,
       register,
       registerInstructor,
@@ -594,6 +835,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isPasswordRecoveryOpen,
       closePasswordRecovery,
       refreshBootstrap,
+      refreshAuthUser,
       login,
       register,
       registerInstructor,

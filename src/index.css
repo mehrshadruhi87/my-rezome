@@ -15,6 +15,9 @@
   --accent-500: #3b82f6;
   --accent-600: #2563eb;
   --accent-700: #1d4ed8;
+  --accent-primary: #3b82f6;
+  --accent-secondary: #38bdf8;
+  --accent-glow: rgb(59 130 246 / 0.45);
   --accent-rgb: 59 130 246;
   --accent-secondary-rgb: 56 189 248;
   --motion-scale: 1;
@@ -53,62 +56,14 @@ body {
   display: none;
 }
 
-/* Subtle Emerald-Green / Cyan Cyber-Grid Strictly for Lower Sections Below Hero */
+/* Transparent Lower Sections Container — Reveals Global LivingWavesBackground Underlay */
 .lower-emerald-cyber-bg {
   position: relative;
-  background-color: var(--site-bg);
-  background-image:
-    radial-gradient(
-      58% 36% at 18% 12%,
-      rgba(16, 185, 129, 0.08),
-      transparent 70%
-    ),
-    radial-gradient(
-      52% 32% at 84% 48%,
-      rgba(6, 182, 212, 0.07),
-      transparent 72%
-    ),
-    radial-gradient(
-      55% 35% at 45% 88%,
-      rgba(16, 185, 129, 0.07),
-      transparent 74%
-    ),
-    linear-gradient(to right, rgba(5, 150, 105, 0.07) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(5, 150, 105, 0.07) 1px, transparent 1px);
-  background-size:
-    100% 100%,
-    100% 100%,
-    100% 100%,
-    46px 46px,
-    46px 46px;
+  background: transparent;
 }
 
 html.dark .lower-emerald-cyber-bg {
-  background-color: #060b13;
-  background-image:
-    radial-gradient(
-      62% 38% at 16% 10%,
-      rgba(16, 185, 129, 0.13),
-      transparent 70%
-    ),
-    radial-gradient(
-      54% 34% at 86% 45%,
-      rgba(6, 182, 212, 0.1),
-      transparent 72%
-    ),
-    radial-gradient(
-      58% 38% at 46% 90%,
-      rgba(16, 185, 129, 0.11),
-      transparent 74%
-    ),
-    linear-gradient(to right, rgba(16, 185, 129, 0.085) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(16, 185, 129, 0.085) 1px, transparent 1px);
-  background-size:
-    100% 100%,
-    100% 100%,
-    100% 100%,
-    46px 46px,
-    46px 46px;
+  background: transparent;
 }
 
 .font-mono,
@@ -423,7 +378,7 @@ html.dark .gradient-headline-animated {
   color: #ffffff;
   background-image: linear-gradient(
     135deg,
-    var(--accent-500) 0%,
+    var(--accent-primary, var(--accent-500)) 0%,
     var(--accent-600) 58%,
     var(--accent-700) 100%
   );

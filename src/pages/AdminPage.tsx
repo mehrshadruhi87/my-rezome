@@ -31,6 +31,7 @@ import {
   BookOpen,
   CheckCircle2,
   Clock,
+  Compass,
   Copy,
   Edit3,
   Film,
@@ -47,6 +48,7 @@ import {
   ShieldAlert,
   Tag,
   Trash2,
+  Trophy,
   Upload,
   Users,
   X,
@@ -59,13 +61,29 @@ import { AdminInstructorsTab } from "../components/admin/AdminInstructorsTab";
 import { AdminNewsTab } from "../components/admin/AdminNewsTab";
 import { AdminLiveNotificationTab } from "../components/admin/AdminLiveNotificationTab";
 import { AdminSupabaseSyncBanner } from "../components/admin/AdminSupabaseSyncBanner";
+import { AdminAnalyticsSection } from "../components/admin/AdminAnalyticsSection";
+import { AdminChallengesTab } from "../components/admin/AdminChallengesTab";
+import { AdminLearningPathsTab } from "../components/admin/AdminLearningPathsTab";
+import { AdminGraduatesTab } from "../components/admin/AdminGraduatesTab";
+import {
+  deleteSupabaseCourseReview,
+  updateSupabaseCourseReviewStatus,
+} from "../lib/courseReviews";
+import {
+  CODEACADEMY_REALTIME_EVENT,
+  dispatchRealtimeUpdate,
+  type RealtimeSyncEventDetail,
+} from "../lib/realtimeSync";
 
 type AdminTab =
   | "overview"
   | "courses"
   | "media"
   | "categories"
+  | "roadmaps"
+  | "graduates"
   | "instructors"
+  | "challenges"
   | "news"
   | "notification"
   | "orders"
@@ -103,7 +121,8 @@ interface CourseFormState {
 }
 
 export function AdminPage() {
-  const { user, categories, refreshBootstrap, isAuthLoading } = useAuth();
+  const { user, categories, refreshBootstrap, refreshAuthUser, isAuthLoading } =
+    useAuth();
   const isAdmin = user?.role === "ADMIN";
   const isApprovedInstructor =
     user?.role === "INSTRUCTOR" &&
@@ -159,10 +178,14 @@ export function AdminPage() {
     {}
   );
 
+  const hasLoadedOnceRef = React.useRef(false);
+
   const loadAdminData = async () => {
     if (!user) return;
-    setLoading(true);
-    // Ensure local fallback store stays synced with the active Supabase Auth user across iframe navigations
+    if (!hasLoadedOnceRef.current) {
+      setLoading(true);
+    }
+    // Ensure local fallback store stays synced with the active user across iframe navigations
     syncSupabaseAuthSessionToLocalStore(user);
     try {
       if (isAdmin) {
@@ -229,9 +252,16 @@ export function AdminPage() {
       // Never clear the active Supabase Auth session on secondary API 401/404 errors
       toast.error(err instanceof Error ? err.message : "خطا در بارگذاری پنل");
     } finally {
+      hasLoadedOnceRef.current = true;
       setLoading(false);
     }
   };
+
+  // Always fetch latest user/instructor approval status from Supabase on mount
+  useEffect(() => {
+    if (isAuthLoading || !user) return;
+    void refreshAuthUser();
+  }, [isAuthLoading, user?.id, refreshAuthUser]);
 
   useEffect(() => {
     if (isAuthLoading) return;
@@ -244,6 +274,41 @@ export function AdminPage() {
       setLoading(false);
     }
   }, [isAuthLoading, user?.id, user?.role, user?.instructorStatus]);
+
+  // Real-time sync for BOTH pending/approved instructors (auto-unlock panel!) and Super Admin tables
+  useEffect(() => {
+    if (!user) return;
+    const onRealtime = (ev: Event) => {
+      const detail = (ev as CustomEvent<RealtimeSyncEventDetail>).detail;
+      if (!detail) return;
+      if (detail.table === "users" || detail.table === "instructors") {
+        void refreshAuthUser();
+      }
+      if (
+        isAdmin &&
+        (detail.table === "course_reviews" ||
+          detail.table === "orders" ||
+          detail.table === "courses" ||
+          detail.table === "discount_codes" ||
+          detail.table === "promo_codes" ||
+          detail.table === "users" ||
+          detail.table === "instructors" ||
+          detail.table === "content_submissions" ||
+          detail.table === "categories")
+      ) {
+        void loadAdminData();
+      } else if (
+        isApprovedInstructor &&
+        (detail.table === "courses" || detail.table === "content_submissions")
+      ) {
+        void loadAdminData();
+      }
+    };
+    window.addEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
+    return () => {
+      window.removeEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
+    };
+  }, [user, isAdmin, isApprovedInstructor, refreshAuthUser]);
 
   if (isAuthLoading) {
     return <AuthLoadingGate message="در حال بررسی سطح دسترسی مدیریت..." />;
@@ -566,12 +631,16 @@ export function AdminPage() {
     status: "APPROVED" | "REJECTED"
   ) => {
     try {
+      await updateSupabaseCourseReviewStatus(reviewId, status);
       await apiRequest(`/api/admin/reviews/${reviewId}/moderate`, {
         method: "PATCH",
         body: JSON.stringify({ status }),
       });
+      dispatchRealtimeUpdate("course_reviews", "UPDATE");
       toast.success(
-        status === "APPROVED" ? "دیدگاه تایید و منتشر شد." : "دیدگاه رد شد."
+        status === "APPROVED"
+          ? "دیدگاه تایید و به‌صورت عمومی منتشر شد."
+          : "دیدگاه رد شد."
       );
       await loadAdminData();
     } catch (err) {
@@ -581,8 +650,10 @@ export function AdminPage() {
 
   const handleDeleteReview = async (reviewId: string) => {
     try {
+      await deleteSupabaseCourseReview(reviewId);
       await apiRequest(`/api/reviews/${reviewId}`, { method: "DELETE" });
-      toast.success("دیدگاه حذف شد.");
+      dispatchRealtimeUpdate("course_reviews", "DELETE");
+      toast.success("دیدگاه با موفقیت حذف شد.");
       await loadAdminData();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "خطا در حذف دیدگاه");
@@ -636,6 +707,8 @@ export function AdminPage() {
     { id: "courses", label: "دوره‌ها و قیمت‌گذاری", icon: BookOpen },
     { id: "media", label: "ویدیو و فایل‌ها", icon: Film },
     { id: "categories", label: "دپارتمان‌ها", icon: FolderTree, adminOnly: true },
+    { id: "roadmaps", label: "مسیرهای یادگیری", icon: Compass, adminOnly: true },
+    { id: "graduates", label: "فارغ‌التحصیلان", icon: GraduationCap, adminOnly: true },
     {
       id: "instructors",
       label: "تأیید مدرسین و محتوا",
@@ -643,6 +716,7 @@ export function AdminPage() {
       adminOnly: true,
     },
     { id: "news", label: "اخبار برنامه‌نویسی", icon: Newspaper, adminOnly: true },
+    { id: "challenges", label: "چالش‌های روزانه", icon: Trophy, adminOnly: true },
     {
       id: "notification",
       label: "نوتیفیکیشن زنده / بنر تخفیف",
@@ -656,12 +730,16 @@ export function AdminPage() {
     { id: "settings", label: "تنظیمات پلتفرم", icon: Settings, adminOnly: true },
   ];
 
+  const pendingReviewsCount = reviews.filter(
+    (r) => String(r.status || "").toUpperCase() === "PENDING"
+  ).length;
+
   const visibleTabs = isAdmin
     ? navTabs
     : navTabs.filter((t) => !t.adminOnly);
 
   return (
-    <div className="mx-auto max-w-[1400px] px-4 py-10 sm:px-6 lg:px-10 space-y-6">
+    <div className="w-full max-w-[1840px] mx-auto px-5 py-10 sm:px-8 lg:px-12 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-300 dark:border-slate-800 pb-6">
         <div>
           <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
@@ -699,7 +777,10 @@ export function AdminPage() {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
           const showPendingBadge =
-            tab.id === "instructors" && pendingModerationCount > 0;
+            (tab.id === "instructors" && pendingModerationCount > 0) ||
+            (tab.id === "reviews" && pendingReviewsCount > 0);
+          const badgeCount =
+            tab.id === "reviews" ? pendingReviewsCount : pendingModerationCount;
           return (
             <button
               key={tab.id}
@@ -716,14 +797,18 @@ export function AdminPage() {
               <span>{tab.label}</span>
               {showPendingBadge && (
                 <span
-                  data-testid="moderation-pending-badge"
+                  data-testid={
+                    tab.id === "reviews"
+                      ? "reviews-pending-badge"
+                      : "moderation-pending-badge"
+                  }
                   className={`rounded-md px-1.5 py-0.5 text-[10px] font-black tabular-nums ${
                     active
                       ? "bg-white text-rose-600"
                       : "bg-rose-500 text-white"
                   }`}
                 >
-                  {toPersianDigits(pendingModerationCount)}
+                  {toPersianDigits(badgeCount)}
                 </span>
               )}
             </button>
@@ -786,6 +871,9 @@ export function AdminPage() {
                   </div>
                 </div>
               </div>
+
+              {/* REAL SALES REVENUE & ONLINE USERS ANALYTICS */}
+              <AdminAnalyticsSection orders={allOrders} />
 
               <div className="overflow-x-auto rounded-2xl border border-slate-300 dark:border-slate-800 bg-[#E9EFF6] dark:bg-slate-900/70">
                 <div className="border-b border-slate-300 dark:border-slate-800 px-5 py-3.5 text-sm font-black text-slate-900 dark:text-white">
@@ -1049,6 +1137,9 @@ export function AdminPage() {
             />
           )}
 
+          {/* 3.4 LEARNING PATHS */}
+          {activeTab === "roadmaps" && isAdmin && <AdminLearningPathsTab />}
+
           {/* 3.5 INSTRUCTOR APPROVALS */}
           {activeTab === "instructors" && isAdmin && (
             <AdminInstructorsTab onStatusChanged={loadAdminData} />
@@ -1056,6 +1147,8 @@ export function AdminPage() {
 
           {/* 3.8 PROGRAMMING NEWS MANAGER */}
           {activeTab === "news" && isAdmin && <AdminNewsTab />}
+
+          {activeTab === "challenges" && isAdmin && <AdminChallengesTab />}
 
           {/* 4. ORDERS */}
           {activeTab === "orders" && isAdmin && (
@@ -1180,34 +1273,43 @@ export function AdminPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3.5">
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            aria-label="تایید دیدگاه"
-                            onClick={() =>
-                              handleModerateReview(rev.id, "APPROVED")
-                            }
-                            className="rounded-lg border border-slate-300 dark:border-slate-700 p-1.5 text-emerald-600 dark:text-emerald-400 hover:border-emerald-500"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label="رد دیدگاه"
-                            onClick={() =>
-                              handleModerateReview(rev.id, "REJECTED")
-                            }
-                            className="rounded-lg border border-slate-300 dark:border-slate-700 p-1.5 text-amber-600 dark:text-amber-400 hover:border-amber-500"
-                          >
-                            <XCircle className="h-3.5 w-3.5" />
-                          </button>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {rev.status !== "APPROVED" && (
+                            <button
+                              type="button"
+                              aria-label="تایید و انتشار دیدگاه"
+                              data-testid={`approve-review-${rev.id}`}
+                              onClick={() =>
+                                handleModerateReview(rev.id, "APPROVED")
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white transition-colors"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              <span>تایید و انتشار</span>
+                            </button>
+                          )}
+                          {rev.status !== "REJECTED" && (
+                            <button
+                              type="button"
+                              aria-label="رد دیدگاه"
+                              onClick={() =>
+                                handleModerateReview(rev.id, "REJECTED")
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300 hover:border-amber-500 transition-colors"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                              <span>رد</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             aria-label="حذف دیدگاه"
+                            data-testid={`delete-review-${rev.id}`}
                             onClick={() => handleDeleteReview(rev.id)}
-                            className="rounded-lg border border-slate-300 dark:border-slate-700 p-1.5 text-slate-600 dark:text-slate-300 hover:border-rose-500 hover:text-rose-500"
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white transition-colors"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
+                            <span>حذف / رد</span>
                           </button>
                         </div>
                       </td>
@@ -1464,6 +1566,9 @@ export function AdminPage() {
               </table>
             </div>
           )}
+
+          {/* GRADUATES MANAGER */}
+          {activeTab === "graduates" && isAdmin && <AdminGraduatesTab />}
 
           {/* LIVE NOTIFICATION (SUPABASE SQL) */}
           {activeTab === "notification" && isAdmin && (

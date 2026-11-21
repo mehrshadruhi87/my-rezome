@@ -282,6 +282,51 @@ const NEWS_EN: Record<
     category: "UI/UX & Figma",
     authorName: "CodeAcademy Editorial",
   },
+  "react-19-server-actions-patterns": {
+    title: "Production Patterns for React 19 Actions, Optimistic UI & Zero-Latency Forms",
+    summary:
+      "A deep dive into useActionState and useOptimistic for building resilient full-stack forms without client-side boilerplate.",
+    content:
+      "React 19 standardizes asynchronous transitions and form mutations. Combining Server Actions with structured validation and optimistic state lets teams cut state-management code in half while keeping UX instantaneous.",
+    category: "Web Development",
+    authorName: "Dr. Keyvan Naderi",
+  },
+  "owasp-api-security-2026-checklist": {
+    title: "OWASP API Security 2026: Preventing Broken Object Level Authorization in Microservices",
+    summary:
+      "Why BOLA remains the #1 API vulnerability and how to enforce zero-trust row-level access checks across REST and GraphQL.",
+    content:
+      "Security researchers report that authorization flaws outpace injection bugs in modern cloud apps. Enforcing strict policy checks at the database layer (RLS) alongside token-bound scopes eliminates entire classes of data leaks.",
+    category: "Cybersecurity",
+    authorName: "Eng. Sohrab Kazemi",
+  },
+  "kubernetes-gateway-api-migration": {
+    title: "Migrating from Classic Ingress to Kubernetes Gateway API in High-Traffic Clusters",
+    summary:
+      "Role-oriented traffic splitting, canary rollouts, and unified TLS management using the modern Kubernetes Gateway API.",
+    content:
+      "Platform engineering teams are adopting Gateway API to replace fragmented Ingress annotations. With native traffic weights and multi-team routing boundaries, blue-green and canary releases become declarative and safer.",
+    category: "DevOps & Cloud",
+    authorName: "Eng. Nima Sharifi",
+  },
+  "postgresql-pgvector-hybrid-search": {
+    title: "Hybrid Vector + Full-Text Search in PostgreSQL with pgvector & Reciprocal Rank Fusion",
+    summary:
+      "How to achieve enterprise RAG retrieval precision without deploying a separate vector database cluster.",
+    content:
+      "Combining pgvector HNSW indexes with native PostgreSQL full-text search via Reciprocal Rank Fusion delivers remarkably high recall for technical documentation and multilingual knowledge bases.",
+    category: "Artificial Intelligence",
+    authorName: "Dr. Amirhossein Farhadi",
+  },
+  "nodejs-native-typescript-runtime": {
+    title: "Running Native TypeScript in Node.js: Benchmarks, Caveats & Production Tooling",
+    summary:
+      "What built-in type stripping means for backend services, test runners, and faster developer onboarding.",
+    content:
+      "Native TypeScript execution simplifies scripts, microservices, and node:test suites. Understanding which erasable syntax patterns are supported lets backend engineers reduce build complexity immediately.",
+    category: "Backend Engineering",
+    authorName: "Eng. Pouya Rostami",
+  },
 };
 
 const REVIEW_EN: Record<string, { userName: string; comment: string }> = {
@@ -962,9 +1007,12 @@ export function localizeRankInfo(
   const rankMap: Record<string, string> = {
     "نوآموز کدنویسی": "Code Apprentice",
     "کدنویس سایبری": "Cyber Coder",
+    "مهندس ارشد": "Senior Engineer",
+    "معمار کهکشانی": "Galactic Architect",
+    "بالاترین سطح": "Max Level",
     "مهندس الگوریتم": "Algorithm Engineer",
     "استاد معماری نرم‌افزار": "Software Architect Master",
-    "قله افتخار (حداکثر سطح)": "Apex Tier (Max Level)",
+    "قله افتخار (حداکثر سطح)": "Max Level",
   };
   return {
     ...rank,

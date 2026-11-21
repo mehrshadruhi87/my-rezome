@@ -21,7 +21,7 @@ const MISSING_TABLE_READ_COOLDOWN_MS = 60_000;
 let lastSyncError: string | null = null;
 let lastSyncedAt: string | null = null;
 
-function isTableInMissingCooldown(tableName: string): boolean {
+export function isTableInMissingCooldown(tableName: string): boolean {
   const checkedAt = missingTableCheckedAt.get(tableName);
   if (!checkedAt) return false;
   return Date.now() - checkedAt < MISSING_TABLE_READ_COOLDOWN_MS;
@@ -321,7 +321,21 @@ export async function deleteSupabaseCategory(
   }
 }
 
-// --- DISCOUNT CODES / COUPONS ---
+// --- DISCOUNT CODES / PROMO CODES ---
+function mapDiscountCodeRow(r: SupabaseDiscountCodeRow): DiscountCodeItem {
+  return {
+    id: String(r.id),
+    code: String(r.code).toUpperCase(),
+    type: r.type === "FIXED" ? "FIXED" : "PERCENTAGE",
+    value: Number(r.value) || 0,
+    maxUses: Number(r.max_uses) || 100,
+    usedCount: Number(r.used_count) || 0,
+    expiresAt: r.expires_at ?? null,
+    isActive: Boolean(r.is_active),
+    createdAt: r.created_at || new Date().toISOString(),
+  };
+}
+
 export async function fetchAllSupabaseDiscountCodes(): Promise<{
   ok: boolean;
   data: DiscountCodeItem[];
@@ -339,23 +353,50 @@ export async function fetchAllSupabaseDiscountCodes(): Promise<{
       .order("created_at", { ascending: false });
     if (error) {
       recordSupabaseTableStatus("discount_codes", error);
+      // Graceful read fallback to promo_codes if discount_codes doesn't exist yet
+      if (isMissingTableError(error)) {
+        const promoRes = await client
+          .from("promo_codes")
+          .select("*")
+          .order("created_at", { ascending: false });
+        if (!promoRes.error && Array.isArray(promoRes.data) && promoRes.data.length > 0) {
+          return {
+            ok: true,
+            data: (promoRes.data as SupabaseDiscountCodeRow[]).map(
+              mapDiscountCodeRow
+            ),
+            missingTable: true,
+          };
+        }
+      }
       return { ok: false, data: [], missingTable: isMissingTableError(error) };
     }
     recordSupabaseTableStatus("discount_codes", null);
-    const rows: DiscountCodeItem[] = (
+    const primaryRows = (
       (data as SupabaseDiscountCodeRow[] | null) ?? []
-    ).map((r) => ({
-      id: String(r.id),
-      code: String(r.code).toUpperCase(),
-      type: r.type === "FIXED" ? "FIXED" : "PERCENTAGE",
-      value: Number(r.value) || 0,
-      maxUses: Number(r.max_uses) || 100,
-      usedCount: Number(r.used_count) || 0,
-      expiresAt: r.expires_at ?? null,
-      isActive: Boolean(r.is_active),
-      createdAt: r.created_at || new Date().toISOString(),
-    }));
-    return { ok: true, data: rows };
+    ).map(mapDiscountCodeRow);
+
+    // Also merge any rows created directly in promo_codes if that table exists
+    try {
+      const promoRes = await client
+        .from("promo_codes")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (!promoRes.error && Array.isArray(promoRes.data)) {
+        const byCode = new Map(primaryRows.map((c) => [c.code, c]));
+        for (const row of promoRes.data as SupabaseDiscountCodeRow[]) {
+          const mapped = mapDiscountCodeRow(row);
+          if (!byCode.has(mapped.code)) {
+            byCode.set(mapped.code, mapped);
+          }
+        }
+        return { ok: true, data: Array.from(byCode.values()) };
+      }
+    } catch {
+      // promo_codes mirror is optional
+    }
+
+    return { ok: true, data: primaryRows };
   } catch {
     return { ok: false, data: [] };
   }
@@ -366,21 +407,29 @@ export async function upsertSupabaseDiscountCode(
 ): Promise<{ ok: boolean; missingTable?: boolean }> {
   const client = getSupabaseClient();
   if (!client) return { ok: false };
+  const rowPayload = {
+    id: coupon.id,
+    code: coupon.code,
+    type: coupon.type,
+    value: coupon.value,
+    max_uses: coupon.maxUses,
+    used_count: coupon.usedCount,
+    expires_at: coupon.expiresAt,
+    is_active: coupon.isActive,
+    created_at: coupon.createdAt,
+  };
   try {
-    const { error } = await client.from("discount_codes").upsert(
-      {
-        id: coupon.id,
-        code: coupon.code,
-        type: coupon.type,
-        value: coupon.value,
-        max_uses: coupon.maxUses,
-        used_count: coupon.usedCount,
-        expires_at: coupon.expiresAt,
-        is_active: coupon.isActive,
-        created_at: coupon.createdAt,
-      },
-      { onConflict: "id" }
-    );
+    const { error } = await client
+      .from("discount_codes")
+      .upsert(rowPayload, { onConflict: "id" });
+
+    // Best-effort mirror to promo_codes table so realtime listeners on either table fire
+    try {
+      await client.from("promo_codes").upsert(rowPayload, { onConflict: "id" });
+    } catch {
+      // Optional mirror table
+    }
+
     if (error) {
       recordSupabaseTableStatus("discount_codes", error);
       return { ok: false, missingTable: isMissingTableError(error) };
@@ -399,6 +448,11 @@ export async function deleteSupabaseDiscountCode(
   if (!client) return { ok: false };
   try {
     const { error } = await client.from("discount_codes").delete().eq("id", id);
+    try {
+      await client.from("promo_codes").delete().eq("id", id);
+    } catch {
+      // Optional mirror table
+    }
     if (error) {
       recordSupabaseTableStatus("discount_codes", error);
       return { ok: false, missingTable: isMissingTableError(error) };
@@ -410,7 +464,26 @@ export async function deleteSupabaseDiscountCode(
   }
 }
 
-// --- SITE SETTINGS ---
+// --- SITE SETTINGS (numeric id = 1, jsonb column `data` with legacy `settings` fallback) ---
+export function extractSiteSettingsPayload(
+  row: Record<string, unknown> | null | undefined
+): Partial<PlatformSettings> | null {
+  if (!row || typeof row !== "object") return null;
+  const fromData = row.data;
+  if (fromData && typeof fromData === "object" && !Array.isArray(fromData)) {
+    return fromData as Partial<PlatformSettings>;
+  }
+  const fromSettings = row.settings;
+  if (
+    fromSettings &&
+    typeof fromSettings === "object" &&
+    !Array.isArray(fromSettings)
+  ) {
+    return fromSettings as Partial<PlatformSettings>;
+  }
+  return null;
+}
+
 export async function fetchSupabaseSiteSettings(): Promise<{
   ok: boolean;
   data: Partial<PlatformSettings> | null;
@@ -424,7 +497,7 @@ export async function fetchSupabaseSiteSettings(): Promise<{
   try {
     const { data, error } = await client
       .from("site_settings")
-      .select("id, settings")
+      .select("*")
       .eq("id", 1)
       .maybeSingle();
     if (error) {
@@ -432,9 +505,9 @@ export async function fetchSupabaseSiteSettings(): Promise<{
       return { ok: false, data: null, missingTable: isMissingTableError(error) };
     }
     recordSupabaseTableStatus("site_settings", null);
-    const settingsPayload = (
-      data as { id?: number; settings?: Partial<PlatformSettings> } | null
-    )?.settings;
+    const settingsPayload = extractSiteSettingsPayload(
+      data as Record<string, unknown> | null
+    );
     return { ok: true, data: settingsPayload ?? null };
   } catch {
     return { ok: false, data: null };
@@ -446,16 +519,41 @@ export async function saveSupabaseSiteSettings(
 ): Promise<{ ok: boolean; missingTable?: boolean }> {
   const client = getSupabaseClient();
   if (!client) return { ok: false };
+  const now = new Date().toISOString();
+  const payloadToSave: PlatformSettings = {
+    ...settings,
+    defaultPalette: settings.defaultPalette ?? settings.themePalette,
+    themePalette: settings.defaultPalette ?? settings.themePalette,
+  };
   try {
     const { error } = await client.from("site_settings").upsert(
       {
         id: 1,
-        settings,
-        updated_at: new Date().toISOString(),
+        data: payloadToSave,
+        updated_at: now,
       },
       { onConflict: "id" }
     );
     if (error) {
+      const msg = String(error.message ?? "").toLowerCase();
+      // Graceful fallback ONLY if table uses legacy `settings` column instead of `data`
+      if (
+        !isMissingTableError(error) &&
+        (msg.includes("column") || msg.includes("data"))
+      ) {
+        const legacyRetry = await client.from("site_settings").upsert(
+          {
+            id: 1,
+            settings,
+            updated_at: now,
+          },
+          { onConflict: "id" }
+        );
+        if (!legacyRetry.error) {
+          recordSupabaseTableStatus("site_settings", null);
+          return { ok: true };
+        }
+      }
       recordSupabaseTableStatus("site_settings", error);
       return { ok: false, missingTable: isMissingTableError(error) };
     }
@@ -610,9 +708,12 @@ CREATE TABLE IF NOT EXISTS public.discount_codes (
 
 CREATE TABLE IF NOT EXISTS public.site_settings (
   id integer PRIMARY KEY DEFAULT 1,
-  settings jsonb NOT NULL DEFAULT '{}'::jsonb,
+  data jsonb NOT NULL DEFAULT '{}'::jsonb,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS data jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS instructor_status text;
 
 CREATE TABLE IF NOT EXISTS public.content_submissions (
   id text PRIMARY KEY,
@@ -689,6 +790,51 @@ CREATE TABLE IF NOT EXISTS public.site_notifications (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS public.daily_challenges (
+  id text PRIMARY KEY,
+  title text NOT NULL,
+  difficulty text NOT NULL DEFAULT 'متوسط',
+  xp integer NOT NULL DEFAULT 100,
+  category text NOT NULL DEFAULT 'الگوریتم',
+  description text NOT NULL DEFAULT '',
+  hint text NOT NULL DEFAULT '',
+  function_name text NOT NULL,
+  starter_code text NOT NULL DEFAULT '',
+  solution_code text NOT NULL DEFAULT '',
+  test_cases jsonb NOT NULL DEFAULT '[]'::jsonb,
+  is_active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.user_challenge_progress (
+  user_id text PRIMARY KEY,
+  solved_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+  xp integer NOT NULL DEFAULT 0,
+  rank text NOT NULL DEFAULT 'نوآموز کدنویسی',
+  streak integer NOT NULL DEFAULT 1,
+  last_solved_date text,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.online_snapshots (
+  id bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  online_count integer NOT NULL DEFAULT 0,
+  recorded_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.graduates (
+  id text PRIMARY KEY,
+  full_name text NOT NULL,
+  role_title text NOT NULL DEFAULT '',
+  testimonial text NOT NULL DEFAULT '',
+  avatar_initial text NOT NULL DEFAULT '',
+  avatar_url text NOT NULL DEFAULT '',
+  company text NOT NULL DEFAULT '',
+  is_published boolean NOT NULL DEFAULT true,
+  sort_order integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- Enable Row Level Security with public read & authenticated writes
 ALTER TABLE public.courses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.course_reviews ENABLE ROW LEVEL SECURITY;
@@ -700,6 +846,10 @@ ALTER TABLE public.news ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.site_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.content_submissions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.site_notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.daily_challenges ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_challenge_progress ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.online_snapshots ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.graduates ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "public_read_courses" ON public.courses;
 CREATE POLICY "public_read_courses" ON public.courses FOR SELECT USING (true);
@@ -751,6 +901,21 @@ CREATE POLICY "public_read_notifications" ON public.site_notifications FOR SELEC
 DROP POLICY IF EXISTS "auth_write_notifications" ON public.site_notifications;
 CREATE POLICY "auth_write_notifications" ON public.site_notifications FOR ALL USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "public_read_daily_challenges" ON public.daily_challenges;
+CREATE POLICY "public_read_daily_challenges" ON public.daily_challenges FOR SELECT USING (true);
+DROP POLICY IF EXISTS "auth_write_daily_challenges" ON public.daily_challenges;
+CREATE POLICY "auth_write_daily_challenges" ON public.daily_challenges FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "public_read_challenge_progress" ON public.user_challenge_progress;
+CREATE POLICY "public_read_challenge_progress" ON public.user_challenge_progress FOR SELECT USING (true);
+DROP POLICY IF EXISTS "auth_write_challenge_progress" ON public.user_challenge_progress;
+CREATE POLICY "auth_write_challenge_progress" ON public.user_challenge_progress FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "public_read_online_snapshots" ON public.online_snapshots;
+CREATE POLICY "public_read_online_snapshots" ON public.online_snapshots FOR SELECT USING (true);
+DROP POLICY IF EXISTS "auth_write_online_snapshots" ON public.online_snapshots;
+CREATE POLICY "auth_write_online_snapshots" ON public.online_snapshots FOR ALL USING (true) WITH CHECK (true);
+
 -- Enable Supabase Realtime cross-client broadcast
 DO $$
 BEGIN
@@ -783,5 +948,46 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$
 BEGIN
   ALTER PUBLICATION supabase_realtime ADD TABLE public.site_settings;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.daily_challenges;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.user_challenge_progress;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.online_snapshots;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.users;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.instructors;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.orders;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.categories;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DROP POLICY IF EXISTS "public_read_graduates" ON public.graduates;
+CREATE POLICY "public_read_graduates" ON public.graduates FOR SELECT USING (true);
+DROP POLICY IF EXISTS "auth_write_graduates" ON public.graduates;
+CREATE POLICY "auth_write_graduates" ON public.graduates FOR ALL USING (true) WITH CHECK (true);
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.content_submissions;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.graduates;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 `;

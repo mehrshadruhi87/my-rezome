@@ -1,5 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "../../lib/api";
+import {
+  CODEACADEMY_REALTIME_EVENT,
+  type RealtimeSyncEventDetail,
+} from "../../lib/realtimeSync";
 import {
   formatPersianDate,
   formatToman,
@@ -59,7 +63,7 @@ export function AdminInstructorsTab({
     {}
   );
 
-  const loadModerationQueue = async () => {
+  const loadModerationQueue = useCallback(async () => {
     setLoading(true);
     try {
       const res = await apiRequest<ModerationPayload>("/api/admin/moderation");
@@ -82,26 +86,49 @@ export function AdminInstructorsTab({
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     void loadModerationQueue();
-  }, []);
+  }, [loadModerationQueue]);
+
+  useEffect(() => {
+    const onRealtime = (ev: Event) => {
+      const detail = (ev as CustomEvent<RealtimeSyncEventDetail>).detail;
+      if (
+        !detail ||
+        detail.table === "instructors" ||
+        detail.table === "content_submissions" ||
+        detail.table === "courses"
+      ) {
+        void loadModerationQueue();
+      }
+    };
+    window.addEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
+    return () => {
+      window.removeEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
+    };
+  }, [loadModerationQueue]);
 
   const handleSetInstructorStatus = async (
-    id: string,
+    app: InstructorApplication,
     status: InstructorStatus
   ) => {
-    setUpdatingId(id);
+    setUpdatingId(app.id);
     try {
-      const rejectionReason = rejectionNotes[id]?.trim() || undefined;
-      await apiRequest(`/api/admin/instructors/${id}/status`, {
+      const rejectionReason = rejectionNotes[app.id]?.trim() || undefined;
+      await apiRequest(`/api/admin/instructors/${app.id}/status`, {
         method: "PATCH",
-        body: JSON.stringify({ status, rejectionReason }),
+        body: JSON.stringify({
+          status,
+          rejectionReason,
+          email: app.email,
+          userId: app.userId,
+        }),
       });
       toast.success(
         status === "approved"
-          ? "مدرس تأیید شد و دسترسی ارسال دوره برای او فعال گردید."
+          ? "مدرس تأیید شد و پنل مدرسی او به‌صورت زنده فعال گردید."
           : status === "rejected"
             ? "درخواست مدرس رد شد."
             : "وضعیت به در انتظار بررسی تغییر یافت."
@@ -485,8 +512,9 @@ export function AdminInstructorsTab({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
+                    data-testid={`approve-instructor-${app.id}`}
                     disabled={updatingId === app.id || app.status === "approved"}
-                    onClick={() => handleSetInstructorStatus(app.id, "approved")}
+                    onClick={() => handleSetInstructorStatus(app, "approved")}
                     className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-40 transition-colors"
                   >
                     <CheckCircle2 className="h-4 w-4" />
@@ -494,8 +522,9 @@ export function AdminInstructorsTab({
                   </button>
                   <button
                     type="button"
+                    data-testid={`reject-instructor-${app.id}`}
                     disabled={updatingId === app.id || app.status === "rejected"}
-                    onClick={() => handleSetInstructorStatus(app.id, "rejected")}
+                    onClick={() => handleSetInstructorStatus(app, "rejected")}
                     className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs font-bold text-rose-700 dark:text-rose-400 hover:bg-rose-500/20 disabled:opacity-40 transition-colors"
                   >
                     <XCircle className="h-4 w-4" />

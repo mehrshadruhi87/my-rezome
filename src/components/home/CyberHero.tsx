@@ -234,8 +234,8 @@ export function CyberHero() {
       <HeroParticleCanvas />
 
       {/* Main Content */}
-      <div className="relative z-10 mx-auto w-full max-w-[1400px] px-4 sm:px-6 lg:px-10">
-        <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
+      <div className="relative z-10 mx-auto w-full max-w-[1840px] px-5 sm:px-8 lg:px-12">
+        <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-8 xl:gap-10">
           {/* Right Column (RTL Start): Headline, Gradient Second Line, Search & 3D CTAs */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -244,11 +244,11 @@ export function CyberHero() {
               duration: motionDuration(0.45),
               ease: [0.22, 1, 0.36, 1],
             }}
-            className="lg:col-span-7 text-start space-y-6 lg:space-y-8"
+            className="lg:col-span-7 w-full max-w-none text-start space-y-6 lg:space-y-8"
           >
             <h1
               data-testid="hero-main-headline"
-              className="text-[20px] min-[390px]:text-[22px] sm:text-3xl lg:text-[32px] xl:text-[38px] font-black leading-[1.35] tracking-tight text-slate-900 dark:text-white"
+              className="w-full max-w-none text-[22px] min-[390px]:text-[24px] sm:text-3xl lg:text-[36px] xl:text-[44px] 2xl:text-[50px] font-black leading-tight tracking-tight text-slate-900 dark:text-white"
             >
               {(() => {
                 if (language === "en") {
@@ -257,7 +257,7 @@ export function CyberHero() {
                       <span className="block">{t.hero.headlineFirst}</span>
                       <span
                         data-testid="hero-title-accent"
-                        className="mt-1 inline-block bg-gradient-to-r from-[var(--accent-700)] via-[var(--accent-600)] to-[var(--accent-500)] dark:from-[var(--accent-300)] dark:via-[rgb(var(--accent-secondary-rgb))] dark:to-[var(--accent-500)] bg-clip-text text-transparent drop-shadow-[0_0_24px_rgb(var(--accent-rgb)/0.28)]"
+                        className="mt-0.5 inline-block bg-gradient-to-r from-[var(--accent-700)] via-[var(--accent-600)] to-[var(--accent-500)] dark:from-[var(--accent-300)] dark:via-[rgb(var(--accent-secondary-rgb))] dark:to-[var(--accent-500)] bg-clip-text text-transparent drop-shadow-[0_0_24px_rgb(var(--accent-rgb)/0.28)]"
                       >
                         {t.hero.headlineSecond}
                       </span>
@@ -292,7 +292,7 @@ export function CyberHero() {
                     {secondPart && (
                       <span
                         data-testid="hero-title-accent"
-                        className="mt-1 inline-block bg-gradient-to-l from-[var(--accent-700)] via-[var(--accent-600)] to-[var(--accent-500)] dark:from-[var(--accent-300)] dark:via-[rgb(var(--accent-secondary-rgb))] dark:to-[var(--accent-500)] bg-clip-text text-transparent drop-shadow-[0_0_24px_rgb(var(--accent-rgb)/0.28)]"
+                        className="mt-0.5 inline-block bg-gradient-to-l from-[var(--accent-700)] via-[var(--accent-600)] to-[var(--accent-500)] dark:from-[var(--accent-300)] dark:via-[rgb(var(--accent-secondary-rgb))] dark:to-[var(--accent-500)] bg-clip-text text-transparent drop-shadow-[0_0_24px_rgb(var(--accent-rgb)/0.28)]"
                       >
                         {secondPart}
                       </span>
@@ -322,13 +322,17 @@ export function CyberHero() {
                 </span>
               </div>
 
-              <p className="max-w-2xl text-sm sm:text-base leading-relaxed text-slate-700 dark:text-slate-300/90">
+              <p
+                data-testid="hero-description"
+                className="max-w-2xl text-base sm:text-[17px] font-medium leading-relaxed text-slate-900 dark:text-white [text-shadow:0_1px_2px_rgba(255,255,255,0.4)] dark:[text-shadow:0_2px_12px_rgba(2,6,23,0.9)]"
+              >
                 {language === "en" ? t.hero.subtitle : settings.heroSubtitle}
               </p>
             </div>
 
             {/* Primary Search Bar */}
             <form
+              data-testid="hero-search-form"
               onSubmit={handleHeroSearch}
               className="flex max-w-2xl flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-0 rounded-2xl border border-slate-300 dark:border-slate-700/80 bg-[#E9EFF6]/90 dark:bg-slate-900/80 p-2 shadow-xl shadow-slate-900/5 dark:shadow-black/30 backdrop-blur-xl focus-within:border-[var(--accent-500)] transition-colors"
             >
@@ -340,10 +344,18 @@ export function CyberHero() {
                 />
                 <input
                   type="text"
-                  aria-label={t.hero.searchPlaceholder}
+                  aria-label={
+                    language === "en"
+                      ? t.hero.searchPlaceholder
+                      : settings.heroSearchPlaceholder
+                  }
                   value={heroQuery}
                   onChange={(e) => setHeroQuery(e.target.value)}
-                  placeholder={t.hero.searchPlaceholder}
+                  placeholder={
+                    language === "en"
+                      ? t.hero.searchPlaceholder
+                      : settings.heroSearchPlaceholder
+                  }
                   className="w-full min-w-0 bg-transparent px-3 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-500 focus:outline-none"
                 />
               </div>
@@ -363,20 +375,30 @@ export function CyberHero() {
                 className="btn-3d inline-flex items-center gap-2 rounded-xl px-5 py-3 text-xs font-extrabold text-white"
               >
                 <Play className="h-3.5 w-3.5 fill-current" />
-                <span>{t.hero.ctaCodeLab}</span>
+                <span>
+                  {language === "en" ? t.hero.ctaCodeLab : settings.heroCtaCodeLab}
+                </span>
               </Link>
               <Link
                 href="/challenges"
                 className="btn-3d-secondary inline-flex items-center gap-2 rounded-xl border border-slate-300 dark:border-slate-700/90 bg-[#E2E8F0] dark:bg-slate-900/85 px-5 py-3 text-xs font-bold text-slate-900 dark:text-slate-100 hover:border-[var(--accent-500)] hover:text-[var(--accent-600)] dark:hover:text-[var(--accent-300)]"
               >
                 <Trophy className="h-3.5 w-3.5 text-[var(--accent-600)] dark:text-[var(--accent-400)]" />
-                <span>{t.hero.ctaChallenges}</span>
+                <span>
+                  {language === "en"
+                    ? t.hero.ctaChallenges
+                    : settings.heroCtaChallenges}
+                </span>
               </Link>
               <Link
                 href="/courses"
                 className="btn-3d-secondary inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-500)]/40 bg-[var(--accent-500)]/10 px-4 py-3 text-xs font-bold text-[var(--accent-700)] dark:text-[var(--accent-300)] hover:bg-[var(--accent-500)]/15"
               >
-                <span>{t.hero.ctaAllCourses}</span>
+                <span>
+                  {language === "en"
+                    ? t.hero.ctaAllCourses
+                    : settings.heroCtaAllCourses}
+                </span>
                 <DirArrow className="h-4 w-4" />
               </Link>
             </div>
@@ -569,60 +591,80 @@ export function CyberHero() {
         </div>
 
         {/* 3 Value Guarantees Strip */}
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{
-            duration: motionDuration(0.45),
-            delay: motionDuration(0.16),
-          }}
-          className="mt-10 lg:mt-12 grid grid-cols-1 gap-4 sm:grid-cols-3"
-        >
-          {[
-            {
-              icon: ShieldCheck,
-              colorClass:
-                "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
-              title: t.hero.guarantees[0].title,
-              desc: t.hero.guarantees[0].desc,
-            },
-            {
-              icon: Headphones,
-              colorClass:
-                "bg-[var(--accent-500)]/15 text-[var(--accent-600)] dark:text-[var(--accent-400)]",
-              title: t.hero.guarantees[1].title,
-              desc: t.hero.guarantees[1].desc,
-            },
-            {
-              icon: RefreshCw,
-              colorClass: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
-              title: t.hero.guarantees[2].title,
-              desc: t.hero.guarantees[2].desc,
-            },
-          ].map((item) => {
-            const Icon = item.icon;
-            return (
-              <div
-                key={item.title}
-                className="cyber-glow-card glass-surface flex items-center gap-3.5 rounded-2xl border border-slate-300/90 dark:border-white/10 p-4 text-start"
-              >
+        {settings.showHeroTrustCards && (
+          <motion.div
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{
+              duration: motionDuration(0.45),
+              delay: motionDuration(0.16),
+            }}
+            className="mt-10 lg:mt-12 grid grid-cols-1 gap-4 sm:grid-cols-3"
+          >
+            {[
+              {
+                icon: ShieldCheck,
+                colorClass:
+                  "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+                title:
+                  language === "en"
+                    ? t.hero.guarantees[0].title
+                    : settings.heroTrust1Title,
+                desc:
+                  language === "en"
+                    ? t.hero.guarantees[0].desc
+                    : settings.heroTrust1Desc,
+              },
+              {
+                icon: Headphones,
+                colorClass:
+                  "bg-[var(--accent-500)]/15 text-[var(--accent-600)] dark:text-[var(--accent-400)]",
+                title:
+                  language === "en"
+                    ? t.hero.guarantees[1].title
+                    : settings.heroTrust2Title,
+                desc:
+                  language === "en"
+                    ? t.hero.guarantees[1].desc
+                    : settings.heroTrust2Desc,
+              },
+              {
+                icon: RefreshCw,
+                colorClass: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+                title:
+                  language === "en"
+                    ? t.hero.guarantees[2].title
+                    : settings.heroTrust3Title,
+                desc:
+                  language === "en"
+                    ? t.hero.guarantees[2].desc
+                    : settings.heroTrust3Desc,
+              },
+            ].map((item, idx) => {
+              const Icon = item.icon;
+              return (
                 <div
-                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${item.colorClass}`}
+                  key={`${idx}-${item.title}`}
+                  className="cyber-glow-card glass-surface flex items-center gap-3.5 rounded-2xl border border-slate-300/90 dark:border-white/10 p-4 text-start"
                 >
-                  <Icon className="h-5 w-5" />
+                  <div
+                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${item.colorClass}`}
+                  >
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      {item.title}
+                    </h3>
+                    <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                      {item.desc}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    {item.title}
-                  </h3>
-                  <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
-                    {item.desc}
-                  </p>
-                </div>
-              </div>
-            );
-          })}
-        </motion.div>
+              );
+            })}
+          </motion.div>
+        )}
       </div>
     </section>
   );

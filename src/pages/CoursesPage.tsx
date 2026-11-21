@@ -28,6 +28,8 @@ export function CoursesPage() {
 
   const queryString = searchParams.toString();
 
+  const hasLoadedOnceRef = React.useRef(false);
+
   const loadCourses = useCallback(async () => {
     setError(null);
     try {
@@ -36,20 +38,25 @@ export function CoursesPage() {
       );
       setCourses(res.courses);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : language === "en"
-            ? "Failed to load courses"
-            : "خطا در بارگذاری"
-      );
+      if (!hasLoadedOnceRef.current) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : language === "en"
+              ? "Failed to load courses"
+              : "خطا در بارگذاری"
+        );
+      }
     } finally {
+      hasLoadedOnceRef.current = true;
       setLoading(false);
     }
   }, [queryString, language]);
 
   useEffect(() => {
-    setLoading(true);
+    if (!hasLoadedOnceRef.current) {
+      setLoading(true);
+    }
     void loadCourses();
   }, [loadCourses]);
 
@@ -78,7 +85,7 @@ export function CoursesPage() {
     : "";
 
   return (
-    <div className="mx-auto max-w-[1400px] px-4 py-10 sm:px-6 lg:px-10">
+    <div className="w-full max-w-[1840px] mx-auto px-5 py-10 sm:px-8 lg:px-12">
       <div className="mb-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-300 dark:border-slate-800 pb-6">
         <div>
           <span className="text-xs font-bold text-[var(--accent-600)] dark:text-[var(--accent-400)]">
@@ -138,7 +145,10 @@ export function CoursesPage() {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+            <div
+              data-testid="courses-catalog-grid"
+              className="grid grid-cols-1 gap-6 pt-4 pb-6 sm:grid-cols-2"
+            >
               {courses.map((course) => (
                 <CourseCard key={course.id} course={course} />
               ))}

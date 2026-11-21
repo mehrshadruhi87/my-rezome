@@ -1,5 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "../../lib/api";
+import {
+  CODEACADEMY_REALTIME_EVENT,
+  type RealtimeSyncEventDetail,
+} from "../../lib/realtimeSync";
 import { formatPersianDate } from "../../utils/formatters";
 import type { NewsArticle } from "../../types";
 import { toast } from "sonner";
@@ -17,7 +21,7 @@ export function AdminNewsTab() {
   const [isPublished, setIsPublished] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const loadNews = async () => {
+  const loadNews = useCallback(async () => {
     setLoading(true);
     try {
       const res = await apiRequest<{ news: NewsArticle[] }>("/api/admin/news");
@@ -27,11 +31,24 @@ export function AdminNewsTab() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadNews();
-  }, []);
+    void loadNews();
+  }, [loadNews]);
+
+  useEffect(() => {
+    const onRealtime = (ev: Event) => {
+      const detail = (ev as CustomEvent<RealtimeSyncEventDetail>).detail;
+      if (!detail || detail.table === "news") {
+        void loadNews();
+      }
+    };
+    window.addEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
+    return () => {
+      window.removeEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
+    };
+  }, [loadNews]);
 
   const resetForm = () => {
     setEditingId(null);

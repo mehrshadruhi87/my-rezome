@@ -14,7 +14,9 @@ export interface UserPreferences {
 export interface AccentThemeConfig {
   id: AccentThemeId;
   label: string;
+  labelEn: string;
   subtitle: string;
+  subtitleEn: string;
   swatch: string;
   secondarySwatch: string;
   cssVars: {
@@ -23,6 +25,9 @@ export interface AccentThemeConfig {
     "--accent-500": string;
     "--accent-600": string;
     "--accent-700": string;
+    "--accent-primary": string;
+    "--accent-secondary": string;
+    "--accent-glow": string;
     "--accent-rgb": string;
     "--accent-secondary-rgb": string;
     "--color-indigo-300": string;
@@ -34,6 +39,40 @@ export interface AccentThemeConfig {
 }
 
 export const USER_PREFS_STORAGE_KEY = "codeacademy_user_prefs_v1";
+export const USER_CUSTOM_THEME_OVERRIDE_KEY = "user_custom_theme_override";
+
+export function hasUserCustomThemeOverride(
+  storage?: Pick<Storage, "getItem">
+): boolean {
+  try {
+    const target =
+      storage ??
+      (typeof window !== "undefined" ? window.localStorage : undefined);
+    if (!target) return false;
+    return target.getItem(USER_CUSTOM_THEME_OVERRIDE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function setUserCustomThemeOverride(
+  enabled: boolean,
+  storage?: Pick<Storage, "setItem" | "removeItem">
+): void {
+  try {
+    const target =
+      storage ??
+      (typeof window !== "undefined" ? window.localStorage : undefined);
+    if (!target) return;
+    if (enabled) {
+      target.setItem(USER_CUSTOM_THEME_OVERRIDE_KEY, "true");
+    } else {
+      target.removeItem(USER_CUSTOM_THEME_OVERRIDE_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   mode: "dark",
@@ -47,7 +86,9 @@ export const ACCENT_THEMES: Record<AccentThemeId, AccentThemeConfig> = {
   galaxy_blue: {
     id: "galaxy_blue",
     label: "آبی کهکشانی",
+    labelEn: "Galactic Blue",
     subtitle: "نئون آبی و فیروزه‌ای مدرن",
+    subtitleEn: "Modern neon blue & cyan",
     swatch: "#3b82f6",
     secondarySwatch: "#38bdf8",
     cssVars: {
@@ -56,6 +97,9 @@ export const ACCENT_THEMES: Record<AccentThemeId, AccentThemeConfig> = {
       "--accent-500": "#3b82f6",
       "--accent-600": "#2563eb",
       "--accent-700": "#1d4ed8",
+      "--accent-primary": "#3b82f6",
+      "--accent-secondary": "#38bdf8",
+      "--accent-glow": "rgb(59 130 246 / 0.45)",
       "--accent-rgb": "59 130 246",
       "--accent-secondary-rgb": "56 189 248",
       "--color-indigo-300": "#93c5fd",
@@ -68,7 +112,9 @@ export const ACCENT_THEMES: Record<AccentThemeId, AccentThemeConfig> = {
   emerald_green: {
     id: "emerald_green",
     label: "سبز زمردی",
+    labelEn: "Emerald Green",
     subtitle: "ماتریکس زمردی و مینیمال",
+    subtitleEn: "Minimal emerald matrix",
     swatch: "#10b981",
     secondarySwatch: "#2dd4bf",
     cssVars: {
@@ -77,6 +123,9 @@ export const ACCENT_THEMES: Record<AccentThemeId, AccentThemeConfig> = {
       "--accent-500": "#10b981",
       "--accent-600": "#059669",
       "--accent-700": "#047857",
+      "--accent-primary": "#10b981",
+      "--accent-secondary": "#2dd4bf",
+      "--accent-glow": "rgb(16 185 129 / 0.45)",
       "--accent-rgb": "16 185 129",
       "--accent-secondary-rgb": "45 212 191",
       "--color-indigo-300": "#6ee7b7",
@@ -89,7 +138,9 @@ export const ACCENT_THEMES: Record<AccentThemeId, AccentThemeConfig> = {
   cyber_orange: {
     id: "cyber_orange",
     label: "نارنجی سایبر",
+    labelEn: "Cyber Orange",
     subtitle: "نارنجی پرانرژی و کهربایی",
+    subtitleEn: "Vibrant orange & amber",
     swatch: "#f97316",
     secondarySwatch: "#fbbf24",
     cssVars: {
@@ -98,6 +149,9 @@ export const ACCENT_THEMES: Record<AccentThemeId, AccentThemeConfig> = {
       "--accent-500": "#f97316",
       "--accent-600": "#ea580c",
       "--accent-700": "#c2410c",
+      "--accent-primary": "#f97316",
+      "--accent-secondary": "#fbbf24",
+      "--accent-glow": "rgb(249 115 22 / 0.45)",
       "--accent-rgb": "249 115 22",
       "--accent-secondary-rgb": "251 191 36",
       "--color-indigo-300": "#fdba74",
@@ -118,22 +172,23 @@ export const ACCENT_THEME_LIST: AccentThemeConfig[] = [
 export const MOTION_SPEED_OPTIONS: Array<{
   id: MotionSpeedId;
   label: string;
+  labelEn: string;
   durationMultiplier: number;
   particleSpeed: number;
 }> = [
-  { id: "off", label: "خاموش", durationMultiplier: 0, particleSpeed: 0 },
-  { id: "slow", label: "آرام", durationMultiplier: 1.65, particleSpeed: 0.45 },
-  { id: "normal", label: "عادی", durationMultiplier: 1, particleSpeed: 1 },
-  { id: "fast", label: "سریع", durationMultiplier: 0.55, particleSpeed: 1.75 },
+  { id: "off", label: "خاموش", labelEn: "Off", durationMultiplier: 0, particleSpeed: 0 },
+  { id: "slow", label: "آرام", labelEn: "Slow", durationMultiplier: 1.65, particleSpeed: 0.45 },
+  { id: "normal", label: "عادی", labelEn: "Normal", durationMultiplier: 1, particleSpeed: 1 },
+  { id: "fast", label: "سریع", labelEn: "Fast", durationMultiplier: 0.55, particleSpeed: 1.75 },
 ];
 
 export const FONT_SIZE_RANGE = {
   min: 14,
   max: 19,
   presets: [
-    { label: "کوچک", value: 14 },
-    { label: "استاندارد", value: 16 },
-    { label: "بزرگ", value: 18 },
+    { label: "کوچک", labelEn: "Small", value: 14 },
+    { label: "استاندارد", labelEn: "Standard", value: 16 },
+    { label: "بزرگ", labelEn: "Large", value: 18 },
   ],
 };
 
@@ -207,22 +262,33 @@ export function saveUserPreferences(
   }
 }
 
-export function applyUserPreferencesToDocument(prefs: UserPreferences): void {
+export function applyUserPreferencesToDocument(
+  prefs: UserPreferences,
+  options?: {
+    respectAdminPalette?: boolean;
+    storage?: Pick<Storage, "getItem">;
+  }
+): void {
   if (typeof document === "undefined") return;
   const normalized = sanitizeUserPreferences(prefs);
   const root = document.documentElement;
   const accentConfig = ACCENT_THEMES[normalized.accent];
   const motionConfig = getMotionConfigValues(normalized.motionSpeed);
+  const shouldApplyUserAccent =
+    !options?.respectAdminPalette ||
+    hasUserCustomThemeOverride(options?.storage);
 
   if (normalized.mode === "dark") {
     root.classList.add("dark");
     root.style.colorScheme = "dark";
-    root.style.setProperty("--site-bg", "#070b14");
     root.style.setProperty("--site-text", "#f8fafc");
-    root.style.setProperty("--color-slate-950", "#030712");
-    root.style.setProperty("--color-slate-900", "#0b1120");
-    root.style.setProperty("--color-slate-800", "#1e293b");
-    root.style.setProperty("--color-slate-700", "#334155");
+    if (shouldApplyUserAccent) {
+      root.style.setProperty("--site-bg", "#070b14");
+      root.style.setProperty("--color-slate-950", "#030712");
+      root.style.setProperty("--color-slate-900", "#0b1120");
+      root.style.setProperty("--color-slate-800", "#1e293b");
+      root.style.setProperty("--color-slate-700", "#334155");
+    }
   } else {
     root.classList.remove("dark");
     root.style.colorScheme = "light";
@@ -236,8 +302,14 @@ export function applyUserPreferencesToDocument(prefs: UserPreferences): void {
     root.style.removeProperty("--color-slate-700");
   }
 
-  for (const [key, value] of Object.entries(accentConfig.cssVars)) {
-    root.style.setProperty(key, value);
+  if (shouldApplyUserAccent) {
+    for (const [key, value] of Object.entries(accentConfig.cssVars)) {
+      root.style.setProperty(key, value);
+    }
+    root.dataset.themeAccent = normalized.accent;
+    root.dataset.themeSource = "user";
+  } else {
+    root.dataset.themeSource = "admin";
   }
 
   root.style.fontSize = `${normalized.fontSize}px`;
@@ -246,7 +318,6 @@ export function applyUserPreferencesToDocument(prefs: UserPreferences): void {
     String(motionConfig.durationMultiplier)
   );
   root.dataset.themeMode = normalized.mode;
-  root.dataset.themeAccent = normalized.accent;
   root.dataset.motionSpeed = normalized.motionSpeed;
   root.dataset.language = normalized.language;
   root.dir = normalized.language === "en" ? "ltr" : "rtl";

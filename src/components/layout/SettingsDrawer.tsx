@@ -4,6 +4,7 @@ import { Link, useRouter } from "../../router";
 import { useAuth } from "../../context/AuthContext";
 import { useUserPreferences } from "../../context/UserPreferencesContext";
 import { getDictionary } from "../../lib/i18n";
+import { localizeCategory } from "../../lib/contentLocalization";
 import {
   ACCENT_THEME_LIST,
   FONT_SIZE_RANGE,
@@ -59,6 +60,7 @@ export function SettingsDrawer({
     motionDuration,
   } = useUserPreferences();
   const t = getDictionary(language);
+  const isEn = language === "en";
 
   useEffect(() => {
     if (!open) return;
@@ -147,19 +149,25 @@ export function SettingsDrawer({
                 <div className="relative">
                   <input
                     type="search"
-                    aria-label="جستجوی دوره در منو"
+                    aria-label={isEn ? "Search courses in menu" : "جستجوی دوره در منو"}
                     value={searchQuery}
                     onChange={(e) => onSearchQueryChange(e.target.value)}
-                    placeholder="جستجوی دوره یا تکنولوژی..."
-                    className="w-full rounded-xl border border-slate-300 dark:border-slate-800 bg-[#E2E8F0] dark:bg-slate-900 py-2.5 pr-9 pl-4 text-xs text-slate-900 dark:text-white placeholder-slate-500 focus:border-[var(--accent-500)] focus:outline-none"
+                    placeholder={t.nav.searchPlaceholder}
+                    className={`w-full rounded-xl border border-slate-300 dark:border-slate-800 bg-[#E2E8F0] dark:bg-slate-900 py-2.5 text-xs text-slate-900 dark:text-white placeholder-slate-500 focus:border-[var(--accent-500)] focus:outline-none ${
+                      isRtl ? "pr-9 pl-4" : "pl-9 pr-4"
+                    }`}
                   />
-                  <Search className="pointer-events-none absolute right-3 top-2.5 h-4 w-4 text-slate-500" />
+                  <Search
+                    className={`pointer-events-none absolute top-2.5 h-4 w-4 text-slate-500 ${
+                      isRtl ? "right-3" : "left-3"
+                    }`}
+                  />
                 </div>
               </form>
 
               {/* MINI LIVE SETTINGS PANEL */}
               <section
-                aria-label="مینی تنظیمات زنده"
+                aria-label={t.drawer.liveSettings}
                 className="rounded-2xl border border-slate-300/90 dark:border-slate-800/90 bg-[#E9EFF6] dark:bg-slate-900/70 p-4 space-y-5"
               >
                 <div className="flex items-center justify-between">
@@ -266,7 +274,7 @@ export function SettingsDrawer({
                 <div className="space-y-2">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-300">
                     <Palette className="h-3.5 w-3.5 text-[var(--accent-500)]" />
-                    <span>رنگ اصلی تم</span>
+                    <span>{t.drawer.accentColor}</span>
                   </div>
                   <div className="grid grid-cols-1 gap-2">
                     {ACCENT_THEME_LIST.map((item) => {
@@ -278,7 +286,9 @@ export function SettingsDrawer({
                           onClick={() => setAccent(item.id)}
                           aria-pressed={active}
                           data-testid={`accent-${item.id}`}
-                          className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-right transition-all ${
+                          className={`flex items-center justify-between rounded-xl border px-3 py-2.5 ${
+                            isRtl ? "text-right" : "text-left"
+                          } transition-all ${
                             active
                               ? "border-[var(--accent-500)] bg-[var(--accent-500)]/12 text-slate-900 dark:text-white shadow-sm"
                               : "border-slate-300/80 dark:border-slate-800 bg-[#F1F5F9] dark:bg-slate-950/70 text-slate-800 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-700"
@@ -293,16 +303,16 @@ export function SettingsDrawer({
                             />
                             <div>
                               <div className="text-xs font-bold">
-                                {item.label}
+                                {isEn ? item.labelEn : item.label}
                               </div>
                               <div className="text-[10px] text-slate-600 dark:text-slate-400">
-                                {item.subtitle}
+                                {isEn ? item.subtitleEn : item.subtitle}
                               </div>
                             </div>
                           </div>
                           {active && (
                             <span className="rounded-md bg-[var(--accent-600)] px-2 py-0.5 text-[10px] font-bold text-white">
-                              فعال
+                              {t.drawer.active}
                             </span>
                           )}
                         </button>
@@ -319,13 +329,15 @@ export function SettingsDrawer({
                       className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-300"
                     >
                       <Type className="h-3.5 w-3.5 text-[var(--accent-500)]" />
-                      <span>اندازه فونت</span>
+                      <span>{t.drawer.fontSize}</span>
                     </label>
                     <span
                       data-testid="font-size-value"
                       className="font-bold text-[var(--accent-600)] dark:text-[var(--accent-400)] tabular-nums"
                     >
-                      {toPersianDigits(prefs.fontSize)} پیکسل
+                      {isEn
+                        ? `${prefs.fontSize}${t.drawer.px}`
+                        : `${toPersianDigits(prefs.fontSize)} ${t.drawer.px}`}
                     </span>
                   </div>
                   <input
@@ -350,7 +362,9 @@ export function SettingsDrawer({
                             : "border-slate-300/80 dark:border-slate-800 bg-[#F1F5F9] dark:bg-slate-950/60 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white"
                         }`}
                       >
-                        {preset.label} ({toPersianDigits(preset.value)})
+                        {isEn
+                          ? `${preset.labelEn} (${preset.value})`
+                          : `${preset.label} (${toPersianDigits(preset.value)})`}
                       </button>
                     ))}
                   </div>
@@ -360,7 +374,7 @@ export function SettingsDrawer({
                 <div className="space-y-2">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-300">
                     <Gauge className="h-3.5 w-3.5 text-[var(--accent-500)]" />
-                    <span>سرعت انیمیشن‌ها</span>
+                    <span>{t.drawer.motionSpeed}</span>
                   </div>
                   <div className="grid grid-cols-4 gap-1.5">
                     {MOTION_SPEED_OPTIONS.map((opt) => {
@@ -378,7 +392,7 @@ export function SettingsDrawer({
                               : "border-slate-300/80 dark:border-slate-800 bg-[#F1F5F9] dark:bg-slate-950/60 text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white"
                           }`}
                         >
-                          {opt.label}
+                          {isEn ? opt.labelEn : opt.label}
                         </button>
                       );
                     })}
@@ -456,16 +470,19 @@ export function SettingsDrawer({
                     {t.drawer.departments}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    {categories.map((cat) => (
-                      <Link
-                        key={cat.id}
-                        href={`/courses?category=${cat.slug}`}
-                        onClick={onClose}
-                        className="truncate rounded-xl border border-slate-300/80 dark:border-slate-800 bg-[#E9EFF6] dark:bg-slate-900/70 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:border-[var(--accent-500)]/60 hover:text-[var(--accent-600)] dark:hover:text-[var(--accent-400)] transition-colors"
-                      >
-                        {cat.name}
-                      </Link>
-                    ))}
+                    {categories.map((cat) => {
+                      const localized = localizeCategory(cat, language);
+                      return (
+                        <Link
+                          key={cat.id}
+                          href={`/courses?category=${cat.slug}`}
+                          onClick={onClose}
+                          className="truncate rounded-xl border border-slate-300/80 dark:border-slate-800 bg-[#E9EFF6] dark:bg-slate-900/70 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:border-[var(--accent-500)]/60 hover:text-[var(--accent-600)] dark:hover:text-[var(--accent-400)] transition-colors"
+                        >
+                          {localized.name}
+                        </Link>
+                      );
+                    })}
                   </div>
                 </div>
               )}
