@@ -10,7 +10,10 @@ import {
 import { REALTIME_TABLES } from "./realtimeSync";
 import {
   dispatchLocalApiRequest,
+  readCachedPlatformSettings,
+  readLocalDb,
   setActiveAppSessionUser,
+  writeLocalDb,
 } from "./localBackend";
 import type { GraduateItem, PublicUser } from "../types";
 
@@ -143,4 +146,58 @@ test("active App AuthContext session allows Admin API mutations even without loc
       ),
     /وارد حساب کاربری/
   );
+});
+
+test("stale concurrent writeLocalDb snapshots cannot clobber newly saved admin platform settings", async () => {
+  const store = new Map<string, string>();
+  const memoryStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      store.set(k, v);
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+  };
+
+  // Simulate an in-flight GET request that read DB before admin changed settings
+  const staleSnapshot = readLocalDb(memoryStorage);
+  assert.equal(staleSnapshot.settings.defaultPalette, "indigo_slate");
+
+  const adminUser: PublicUser = {
+    id: "admin-race-1",
+    name: "مدیر تست",
+    email: "admin-race@codeacademy.ir",
+    role: "ADMIN",
+    phone: null,
+    bio: null,
+    createdAt: "2026-01-01T00:00:00Z",
+  };
+  setActiveAppSessionUser(adminUser);
+  try {
+    await dispatchLocalApiRequest(
+      "/api/admin/settings",
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          defaultPalette: "rose_midnight",
+          themePalette: "rose_midnight",
+        }),
+      },
+      memoryStorage
+    );
+  } finally {
+    setActiveAppSessionUser(null);
+  }
+
+  // Now the earlier stale GET finishes and writes its old DB snapshot
+  writeLocalDb(staleSnapshot, memoryStorage);
+
+  // Saved platform settings must remain rose_midnight across both readCachedPlatformSettings and readLocalDb
+  assert.equal(
+    readCachedPlatformSettings(memoryStorage).defaultPalette,
+    "rose_midnight"
+  );
+  assert.equal(readLocalDb(memoryStorage).settings.defaultPalette, "rose_midnight");
+  assert.equal(readLocalDb(memoryStorage).settings.themePalette, "rose_midnight");
 });

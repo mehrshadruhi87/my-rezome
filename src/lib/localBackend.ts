@@ -89,6 +89,7 @@ import {
 import { dispatchRealtimeUpdate } from "./realtimeSync";
 
 export const DB_STORAGE_KEY = "codeacademy_db_v1";
+export const SETTINGS_STORAGE_KEY = "codeacademy_platform_settings_v1";
 export const AUTH_TOKEN_KEY = "codeacademy_auth_token";
 export const SESSION_USER_KEY = "codeacademy_session_user_v1";
 
@@ -1213,9 +1214,26 @@ function migrateSchemaExtensions(db: DatabaseSchema): boolean {
   return changed;
 }
 
+function readAuthoritativeStoredSettings(
+  storage: StorageAdapter
+): PlatformSettings | null {
+  try {
+    const raw = storage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PlatformSettings>;
+    if (parsed && typeof parsed === "object") {
+      return mergePlatformSettings(parsed);
+    }
+  } catch {
+    // Ignore corrupted settings cache
+  }
+  return null;
+}
+
 export function readLocalDb(
   storage: StorageAdapter = getDefaultStorage()
 ): DatabaseSchema {
+  const persistedSettings = readAuthoritativeStoredSettings(storage);
   try {
     const raw = storage.getItem(DB_STORAGE_KEY);
     if (raw) {
@@ -1235,7 +1253,9 @@ export function readLocalDb(
         if (migrateSchemaExtensions(db)) {
           needsSave = true;
         }
-        const normalizedSettings = mergePlatformSettings(db.settings);
+        const normalizedSettings = persistedSettings
+          ? persistedSettings
+          : mergePlatformSettings(db.settings);
         if (!db.settings) {
           db.settings = normalizedSettings;
           needsSave = true;
@@ -1252,14 +1272,28 @@ export function readLocalDb(
     // Re-seed if localStorage contains corrupted JSON
   }
   const seed = buildSeedData();
+  if (persistedSettings) {
+    seed.settings = persistedSettings;
+  }
   writeLocalDb(seed, storage);
   return seed;
 }
 
 export function writeLocalDb(
   data: DatabaseSchema,
-  storage: StorageAdapter = getDefaultStorage()
+  storage: StorageAdapter = getDefaultStorage(),
+  options?: { syncSettings?: boolean }
 ): void {
+  if (options?.syncSettings) {
+    const normalized = mergePlatformSettings(data.settings);
+    data.settings = normalized;
+    storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
+  } else {
+    const authoritative = readAuthoritativeStoredSettings(storage);
+    if (authoritative) {
+      data.settings = authoritative;
+    }
+  }
   storage.setItem(DB_STORAGE_KEY, JSON.stringify(data));
 }
 
@@ -1457,12 +1491,14 @@ async function hydrateCatalogFromSupabase(
     changed = true;
   }
 
+  let settingsUpdated = false;
   if (settingsRes.ok && settingsRes.data) {
     db.settings = mergePlatformSettings({
       ...db.settings,
       ...settingsRes.data,
     });
     changed = true;
+    settingsUpdated = true;
   }
 
   if (subsRes.ok && subsRes.data.length > 0) {
@@ -1493,7 +1529,7 @@ async function hydrateCatalogFromSupabase(
   }
 
   if (changed) {
-    writeLocalDb(db, storage);
+    writeLocalDb(db, storage, { syncSettings: settingsUpdated });
   }
 }
 
@@ -1727,6 +1763,21 @@ export function setActiveAppSessionUser(user: PublicUser | null): void {
   activeAppSessionUser = user;
 }
 
+export function readCachedPlatformSettings(
+  storage: StorageAdapter = getDefaultStorage()
+): PlatformSettings {
+  const authoritative = readAuthoritativeStoredSettings(storage);
+  if (authoritative) {
+    return authoritative;
+  }
+  try {
+    const db = readLocalDb(storage);
+    return mergePlatformSettings(db.settings);
+  } catch {
+    return { ...DEFAULT_PLATFORM_SETTINGS };
+  }
+}
+
 export function readCachedAppSessionUser(
   storage: StorageAdapter = getDefaultStorage()
 ): { user: PublicUser; enrolledCourseIds: string[] } | null {
@@ -1770,7 +1821,6 @@ function publicUserToDbUser(u: PublicUser): DbUser {
     role: u.role,
     phone: u.phone ?? null,
     bio: u.bio ?? null,
-    avatarUrl: u.avatarUrl ?? null,
     isActive: u.isActive !== false,
     isEmailVerified: u.isEmailVerified !== false,
     instructorStatus: u.instructorStatus ?? undefined,
@@ -4471,7 +4521,7 @@ export async function dispatchLocalApiRequest<T>(
         ...db.settings,
         ...remote.data,
       });
-      writeLocalDb(db, storage);
+      writeLocalDb(db, storage, { syncSettings: true });
     }
     return { settings: mergePlatformSettings(db.settings) } as T;
   }
@@ -4483,22 +4533,22 @@ export async function dispatchLocalApiRequest<T>(
       ...(body ?? {}),
     });
     db.settings = merged;
-    await saveSupabaseSiteSettings(merged);
-    writeLocalDb(db, storage);
+    writeLocalDb(db, storage, { syncSettings: true });
     dispatchRealtimeUpdate("site_settings", "UPDATE", {
       newRecord: { id: 1, data: merged },
     });
+    await saveSupabaseSiteSettings(merged);
     return { settings: merged } as T;
   }
 
   if (method === "POST" && pathname === "/api/admin/settings/reset") {
     requireAdminUser(db, storage, headers);
     db.settings = { ...DEFAULT_PLATFORM_SETTINGS };
-    await saveSupabaseSiteSettings(db.settings);
-    writeLocalDb(db, storage);
+    writeLocalDb(db, storage, { syncSettings: true });
     dispatchRealtimeUpdate("site_settings", "UPDATE", {
       newRecord: { id: 1, data: db.settings },
     });
+    await saveSupabaseSiteSettings(db.settings);
     return { settings: db.settings } as T;
   }
 

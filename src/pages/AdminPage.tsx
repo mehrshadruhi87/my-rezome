@@ -816,7 +816,8 @@ export function AdminPage() {
         })}
       </div>
 
-      {loading ? (
+      {loading &&
+      !["settings", "graduates", "notification"].includes(activeTab) ? (
         <div className="h-64 rounded-2xl border border-slate-300 dark:border-slate-800 bg-[#E2E8F0] dark:bg-slate-900/50 animate-pulse" />
       ) : (
         <>
@@ -1567,18 +1568,19 @@ export function AdminPage() {
             </div>
           )}
 
-          {/* GRADUATES MANAGER */}
-          {activeTab === "graduates" && isAdmin && <AdminGraduatesTab />}
-
-          {/* LIVE NOTIFICATION (SUPABASE SQL) */}
-          {activeTab === "notification" && isAdmin && (
-            <AdminLiveNotificationTab />
-          )}
-
-          {/* 8. PLATFORM SETTINGS */}
-          {activeTab === "settings" && isAdmin && <AdminSettingsTab />}
         </>
       )}
+
+      {/* GRADUATES MANAGER */}
+      {activeTab === "graduates" && isAdmin && <AdminGraduatesTab />}
+
+      {/* LIVE NOTIFICATION (SUPABASE SQL) */}
+      {activeTab === "notification" && isAdmin && (
+        <AdminLiveNotificationTab />
+      )}
+
+      {/* 8. PLATFORM SETTINGS */}
+      {activeTab === "settings" && isAdmin && <AdminSettingsTab />}
 
       {/* COURSE & CURRICULUM BUILDER MODAL */}
       {courseModalOpen && courseForm && (

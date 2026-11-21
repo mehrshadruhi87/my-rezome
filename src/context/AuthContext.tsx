@@ -32,12 +32,12 @@ import {
 } from "../lib/supabaseAdminSync";
 import {
   readCachedAppSessionUser,
+  readCachedPlatformSettings,
   recordInstructorApplicationForSupabaseUser,
   setActiveAppSessionUser,
   syncSupabaseAuthSessionToLocalStore,
 } from "../lib/localBackend";
 import {
-  DEFAULT_PLATFORM_SETTINGS,
   applyPlatformSettingsToDocument,
   mergePlatformSettings,
 } from "../utils/themeSettings";
@@ -124,8 +124,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [enrolledCourseIds, setEnrolledCourseIdsRaw] = useState<string[]>(
     () => initialCached?.enrolledCourseIds ?? []
   );
-  const [settings, setSettings] = useState<PlatformSettings>(
-    DEFAULT_PLATFORM_SETTINGS
+  const [settings, setSettings] = useState<PlatformSettings>(() =>
+    readCachedPlatformSettings()
   );
   const [isAuthLoading, setIsAuthLoading] = useState(!initialCached?.user);
   const [isPasswordRecoveryOpen, setIsPasswordRecoveryOpen] = useState(false);
