@@ -4,6 +4,8 @@
 :root {
   color-scheme: light;
   --site-bg: #f1f5f9;
+  --bg-base: #f1f5f9;
+  --bg-surface: #e9eff6;
   --surface-1: #e9eff6;
   --surface-2: #e2e8f0;
   --site-text: #0f172a;
@@ -26,6 +28,8 @@
 html.dark {
   color-scheme: dark;
   --site-bg: #070b14;
+  --bg-base: #070b14;
+  --bg-surface: #0b1120;
   --surface-1: #0d1424;
   --surface-2: #111c32;
   --site-text: #f8fafc;

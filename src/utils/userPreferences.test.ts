@@ -84,6 +84,7 @@ test("loadUserPreferences handles malformed JSON gracefully", () => {
 });
 
 test("accent themes and motion configs expose all required options", () => {
+  assert.equal(DEFAULT_USER_PREFERENCES.accent, "galaxy_blue");
   assert.ok(ACCENT_THEMES.galaxy_blue.cssVars["--accent-500"]);
   assert.ok(ACCENT_THEMES.emerald_green.cssVars["--accent-500"]);
   assert.ok(ACCENT_THEMES.cyber_orange.cssVars["--accent-500"]);

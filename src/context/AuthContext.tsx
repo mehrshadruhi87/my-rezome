@@ -50,6 +50,12 @@ import {
   CODEACADEMY_REALTIME_EVENT,
   type RealtimeSyncEventDetail,
 } from "../lib/realtimeSync";
+import {
+  BANNED_ACCOUNT_MESSAGE,
+  isUserBannedRecord,
+  matchesUserIdentity,
+} from "../lib/accessControl";
+import { toast } from "sonner";
 
 interface AuthContextValue {
   user: PublicUser | null;
@@ -100,7 +106,8 @@ function arePublicUsersEqual(
     (a.bio ?? null) === (b.bio ?? null) &&
     (a.avatarUrl ?? null) === (b.avatarUrl ?? null) &&
     (a.instructorStatus ?? null) === (b.instructorStatus ?? null) &&
-    Boolean(a.isActive ?? true) === Boolean(b.isActive ?? true)
+    Boolean(a.isActive ?? true) === Boolean(b.isActive ?? true) &&
+    Boolean(a.isBanned ?? false) === Boolean(b.isBanned ?? false)
   );
 }
 
@@ -135,6 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const recoveryDismissedRef = useRef(false);
   const lastLiveSettingsAtRef = useRef(0);
   const forcePreviewRef = useRef(false);
+  const lastBanToastAtRef = useRef(0);
 
   // Keep localBackend's active app session synced with React state
   useEffect(() => {
@@ -163,8 +171,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [settings]);
 
+  const forceSignOutBannedUser = useCallback(
+    async (options?: { silent?: boolean }) => {
+      try {
+        await supabase.auth.signOut();
+      } catch {
+        // Always clear local session even if Supabase signOut fails offline
+      } finally {
+        syncSupabaseAuthSessionToLocalStore(null);
+        setUser(null);
+        setEnrolledCourseIds([]);
+        setIsPasswordRecoveryOpen(false);
+        if (!options?.silent) {
+          const now = Date.now();
+          if (now - lastBanToastAtRef.current > 2500) {
+            lastBanToastAtRef.current = now;
+            toast.error(BANNED_ACCOUNT_MESSAGE);
+          }
+        }
+      }
+    },
+    [setUser, setEnrolledCourseIds]
+  );
+
   const hydrateFromSupabaseUser = useCallback(
-    async (authUser: SupabaseAuthUser | null): Promise<PublicUser | null> => {
+    async (
+      authUser: SupabaseAuthUser | null,
+      options?: { throwOnBanned?: boolean }
+    ): Promise<PublicUser | null> => {
       if (!authUser) {
         syncSupabaseAuthSessionToLocalStore(null);
         setUser(null);
@@ -197,6 +231,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           null;
         const instructorRow = instRes.ok ? instRes.data : null;
 
+        if (userRow && isUserBannedRecord(userRow)) {
+          await forceSignOutBannedUser({
+            silent: Boolean(options?.throwOnBanned),
+          });
+          if (options?.throwOnBanned) {
+            throw new Error(BANNED_ACCOUNT_MESSAGE);
+          }
+          return null;
+        }
+
         if (userRow) {
           externalEnrolled = normalizeEnrolledCourses(userRow.enrolled_courses);
         }
@@ -217,8 +261,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             basePublicUser.name,
           role: resolved.role,
           instructorStatus: resolved.instructorStatus,
+          isActive: true,
+          isBanned: false,
         };
-      } catch {
+      } catch (err) {
+        if (err instanceof Error && err.message === BANNED_ACCOUNT_MESSAGE) {
+          throw err;
+        }
         // Non-blocking: fall back to base Supabase Auth user if offline
       }
 
@@ -230,7 +279,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setEnrolledCourseIds(mergedEnrolled);
       return publicUser;
     },
-    []
+    [forceSignOutBannedUser, setUser, setEnrolledCourseIds]
   );
 
   const refreshAuthUser = useCallback(async (): Promise<PublicUser | null> => {
@@ -242,6 +291,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       const current = userRef.current;
       if (!current) return null;
+
+      if (isUserBannedRecord(current)) {
+        await forceSignOutBannedUser();
+        return null;
+      }
 
       const [userByEmailRes, userByIdRes, instRes] = await Promise.all([
         current.email
@@ -259,6 +313,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         null;
       const instructorRow = instRes.ok ? instRes.data : null;
 
+      if (userRow && isUserBannedRecord(userRow)) {
+        await forceSignOutBannedUser();
+        return null;
+      }
+
       const resolved = resolveInstructorApprovalState({
         email: current.email,
         authMetaRole: current.role,
@@ -272,6 +331,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         name: (userRow?.name && String(userRow.name).trim()) || current.name,
         role: resolved.role,
         instructorStatus: resolved.instructorStatus,
+        isActive: true,
+        isBanned: false,
       };
       const externalEnrolled = userRow
         ? normalizeEnrolledCourses(userRow.enrolled_courses)
@@ -286,7 +347,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       return userRef.current;
     }
-  }, [hydrateFromSupabaseUser]);
+  }, [forceSignOutBannedUser, hydrateFromSupabaseUser, setUser, setEnrolledCourseIds]);
 
   const refreshBootstrap = useCallback(async () => {
     const startedAt = Date.now();
@@ -446,6 +507,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (table === "users" || table === "instructors" || table === "orders") {
+        if (
+          table === "users" &&
+          userRef.current &&
+          newRecord &&
+          matchesUserIdentity(newRecord, userRef.current) &&
+          isUserBannedRecord(newRecord as Record<string, unknown>)
+        ) {
+          void forceSignOutBannedUser();
+          return;
+        }
         if (userRef.current) {
           void refreshAuthUser();
         }
@@ -517,7 +588,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         throw new Error(translateSupabaseAuthError(error, "login"));
       }
 
-      const hydrated = await hydrateFromSupabaseUser(data.user);
+      const hydrated = await hydrateFromSupabaseUser(data.user, {
+        throwOnBanned: true,
+      });
       if (!hydrated) {
         throw new Error("خطا در بارگذاری اطلاعات حساب کاربری.");
       }

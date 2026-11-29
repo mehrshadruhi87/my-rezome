@@ -212,7 +212,7 @@ export function CyberHero() {
   return (
     <section
       id="hero"
-      className="relative flex min-h-screen items-center overflow-hidden bg-[var(--site-bg)] border-b border-slate-300/80 dark:border-slate-800/80 pt-24 pb-8 sm:pt-28 lg:pt-32 lg:pb-12"
+      className="relative z-10 isolate flex min-h-screen items-center overflow-hidden bg-[var(--bg-base,var(--site-bg))] border-b border-slate-300/80 dark:border-slate-800/80 pt-24 pb-8 sm:pt-28 lg:pt-32 lg:pb-12"
     >
       {/* 1. Animated Mesh Gradient Layer */}
       <div
@@ -303,32 +303,33 @@ export function CyberHero() {
             </h1>
 
             {/* Second Headline Line + Compact Rotating Glass Pill */}
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-2.5 text-lg sm:text-2xl font-black">
-                <span className="gradient-headline-animated">
-                  {t.hero.masteryLabel}
-                </span>
-                <span
-                  data-testid="hero-typewriter"
-                  className="inline-flex min-h-[1.95rem] min-w-[11.5rem] sm:min-w-[14rem] items-center rounded-lg border border-[var(--accent-500)]/35 bg-[#E2E8F0]/90 dark:bg-slate-900/80 px-3 py-1 text-xs md:text-sm font-extrabold shadow-sm"
-                >
-                  <span className="gradient-headline-animated">{typedText}</span>
-                  <span
-                    aria-hidden="true"
-                    className={`cyber-caret ${
-                      isRtl ? "mr-1" : "ml-1"
-                    } inline-block h-3.5 w-0.5 bg-[var(--accent-500)]`}
-                  />
-                </span>
-              </div>
-
-              <p
-                data-testid="hero-description"
-                className="max-w-2xl text-base sm:text-[17px] font-medium leading-relaxed text-slate-900 dark:text-white [text-shadow:0_1px_2px_rgba(255,255,255,0.4)] dark:[text-shadow:0_2px_12px_rgba(2,6,23,0.9)]"
+            <div className="flex flex-wrap items-center gap-2.5 text-lg sm:text-2xl font-black">
+              <span className="gradient-headline-animated">
+                {t.hero.masteryLabel}
+              </span>
+              <span
+                data-testid="hero-typewriter"
+                className="inline-flex min-h-[1.95rem] min-w-[11.5rem] sm:min-w-[14rem] items-center rounded-lg border border-[var(--accent-500)]/35 bg-[#E2E8F0]/90 dark:bg-slate-900/80 px-3 py-1 text-xs md:text-sm font-extrabold shadow-sm"
               >
-                {language === "en" ? t.hero.subtitle : settings.heroSubtitle}
-              </p>
+                <span className="gradient-headline-animated">{typedText}</span>
+                <span
+                  aria-hidden="true"
+                  className={`cyber-caret ${
+                    isRtl ? "mr-1" : "ml-1"
+                  } inline-block h-3.5 w-0.5 bg-[var(--accent-500)]`}
+                />
+              </span>
             </div>
+
+            {/* Hero Subtitle Paragraph */}
+            <p
+              data-testid="hero-subtitle"
+              className="text-slate-300/90 text-sm sm:text-base leading-relaxed max-w-2xl"
+            >
+              {language === "en"
+                ? "At CodeAcademy, learn modern programming and AI engineering from scratch to employment with real-world projects, live code labs, and direct mentorship from industry experts."
+                : "در کدآکادمی، برنامه‌نویسی مدرن و مهندسی هوش مصنوعی را با پروژه‌های واقعی، آزمایشگاه کد زنده و منتورشیپ مستقیم متخصصین صنعت از پایه تا استخدام یاد بگیرید."}
+            </p>
 
             {/* Primary Search Bar */}
             <form

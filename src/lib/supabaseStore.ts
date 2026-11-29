@@ -7,6 +7,7 @@ import type {
   UserRole,
 } from "../types";
 import { getSupabaseClient } from "./supabase";
+import { isUserBannedRecord } from "./accessControl";
 
 export interface SupabaseUserRow {
   id: string;
@@ -16,6 +17,8 @@ export interface SupabaseUserRow {
   role: string;
   enrolled_courses: unknown;
   instructor_status?: string | null;
+  is_banned?: boolean | null;
+  is_active?: boolean | null;
   created_at: string;
 }
 
@@ -203,6 +206,13 @@ export function mapSupabaseUserToPublicUser(row: SupabaseUserRow): PublicUser {
   const instructorStatus =
     normalizeInstructorStatus(row.instructor_status) ??
     (role === "INSTRUCTOR" ? "approved" : undefined);
+  const isBanned = isUserBannedRecord({
+    id: row.id,
+    email: row.email,
+    role,
+    is_banned: row.is_banned,
+    is_active: row.is_active,
+  });
   return {
     id: String(row.id),
     name: String(row.name || "کاربر"),
@@ -211,7 +221,8 @@ export function mapSupabaseUserToPublicUser(row: SupabaseUserRow): PublicUser {
     instructorStatus,
     phone: null,
     bio: null,
-    isActive: true,
+    isActive: !isBanned,
+    isBanned,
     isEmailVerified: true,
     createdAt: row.created_at || new Date().toISOString(),
   };
@@ -428,7 +439,13 @@ export async function updateSupabaseUserById(
   patch: Partial<
     Pick<
       SupabaseUserRow,
-      "name" | "password" | "role" | "enrolled_courses" | "instructor_status"
+      | "name"
+      | "password"
+      | "role"
+      | "enrolled_courses"
+      | "instructor_status"
+      | "is_banned"
+      | "is_active"
     >
   >
 ): Promise<SupabaseResult<SupabaseUserRow | null>> {
@@ -441,6 +458,12 @@ export async function updateSupabaseUserById(
     if (patch.role !== undefined) payload.role = patch.role;
     if (patch.instructor_status !== undefined) {
       payload.instructor_status = patch.instructor_status;
+    }
+    if (patch.is_banned !== undefined) {
+      payload.is_banned = Boolean(patch.is_banned);
+    }
+    if (patch.is_active !== undefined) {
+      payload.is_active = Boolean(patch.is_active);
     }
     if (patch.enrolled_courses !== undefined) {
       payload.enrolled_courses = normalizeEnrolledCourses(
@@ -455,9 +478,14 @@ export async function updateSupabaseUserById(
       .select("*")
       .maybeSingle();
 
-    if (error && patch.instructor_status !== undefined) {
+    if (
+      error &&
+      (patch.instructor_status !== undefined ||
+        patch.is_active !== undefined)
+    ) {
       const fallbackPayload = { ...payload };
       delete fallbackPayload.instructor_status;
+      delete fallbackPayload.is_active;
       if (Object.keys(fallbackPayload).length > 0) {
         const retry = await client
           .from("users")
@@ -491,7 +519,13 @@ export async function updateSupabaseUserByEmail(
   patch: Partial<
     Pick<
       SupabaseUserRow,
-      "name" | "password" | "role" | "enrolled_courses" | "instructor_status"
+      | "name"
+      | "password"
+      | "role"
+      | "enrolled_courses"
+      | "instructor_status"
+      | "is_banned"
+      | "is_active"
     >
   >
 ): Promise<SupabaseResult<SupabaseUserRow | null>> {
@@ -504,6 +538,12 @@ export async function updateSupabaseUserByEmail(
     if (patch.role !== undefined) payload.role = patch.role;
     if (patch.instructor_status !== undefined) {
       payload.instructor_status = patch.instructor_status;
+    }
+    if (patch.is_banned !== undefined) {
+      payload.is_banned = Boolean(patch.is_banned);
+    }
+    if (patch.is_active !== undefined) {
+      payload.is_active = Boolean(patch.is_active);
     }
     if (patch.enrolled_courses !== undefined) {
       payload.enrolled_courses = normalizeEnrolledCourses(
@@ -519,9 +559,14 @@ export async function updateSupabaseUserByEmail(
       .select("*")
       .maybeSingle();
 
-    if (error && patch.instructor_status !== undefined) {
+    if (
+      error &&
+      (patch.instructor_status !== undefined ||
+        patch.is_active !== undefined)
+    ) {
       const fallbackPayload = { ...payload };
       delete fallbackPayload.instructor_status;
+      delete fallbackPayload.is_active;
       if (Object.keys(fallbackPayload).length > 0) {
         const retry = await client
           .from("users")

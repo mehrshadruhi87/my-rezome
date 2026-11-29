@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "../../router";
 import { apiRequest } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
@@ -15,6 +15,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   Newspaper,
   User,
   X,
@@ -34,6 +36,19 @@ export function NewsSection({ compact = false }: NewsSectionProps) {
   const [loading, setLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState<string>("__ALL__");
   const [activeArticleId, setActiveArticleId] = useState<string | null>(null);
+  const newsTrackRef = useRef<HTMLDivElement>(null);
+
+  const scrollNewsCarousel = useCallback((direction: "left" | "right") => {
+    const track = newsTrackRef.current;
+    if (!track) return;
+    const firstCard = track.firstElementChild as HTMLElement | null;
+    const gap = 24;
+    const step = firstCard
+      ? firstCard.getBoundingClientRect().width + gap
+      : Math.max(280, Math.round(track.clientWidth * 0.85));
+    const delta = direction === "left" ? -step : step;
+    track.scrollBy({ left: delta, behavior: "smooth" });
+  }, []);
 
   const loadNews = useCallback(async () => {
     try {
@@ -140,31 +155,51 @@ export function NewsSection({ compact = false }: NewsSectionProps) {
       ) : (
         <div
           data-testid="news-glass-panel"
-          className="relative rounded-3xl border border-slate-300/80 dark:border-white/10 bg-slate-200/55 dark:bg-slate-900/35 p-5 sm:p-7 backdrop-blur-md shadow-[0_8px_32px_rgba(0,0,0,0.28)]"
+          className="relative rounded-3xl border border-slate-300/80 dark:border-white/10 bg-slate-200/55 dark:bg-slate-900/35 px-4 sm:px-6 py-5 sm:py-7 backdrop-blur-md shadow-[0_8px_32px_rgba(0,0,0,0.28)]"
         >
+          {/* Middle-Left Arrow Button (<) */}
+          <button
+            type="button"
+            data-testid="news-carousel-prev-left"
+            aria-label={
+              language === "en"
+                ? "Scroll tech news left"
+                : "اسکرول اخبار به چپ"
+            }
+            onClick={() => scrollNewsCarousel("left")}
+            className="absolute -left-3 sm:-left-4 top-1/2 -translate-y-1/2 z-20 flex w-10 h-10 items-center justify-center rounded-full backdrop-blur-xl bg-slate-900/80 border border-white/20 text-white shadow-lg hover:bg-[var(--accent-600)] hover:border-[var(--accent-400)] active:scale-95 transition-all cursor-pointer"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+
+          {/* Middle-Right Arrow Button (>) */}
+          <button
+            type="button"
+            data-testid="news-carousel-next-right"
+            aria-label={
+              language === "en"
+                ? "Scroll tech news right"
+                : "اسکرول اخبار به راست"
+            }
+            onClick={() => scrollNewsCarousel("right")}
+            className="absolute -right-3 sm:-right-4 top-1/2 -translate-y-1/2 z-20 flex w-10 h-10 items-center justify-center rounded-full backdrop-blur-xl bg-slate-900/80 border border-white/20 text-white shadow-lg hover:bg-[var(--accent-600)] hover:border-[var(--accent-400)] active:scale-95 transition-all cursor-pointer"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+
           <div
             data-testid={compact ? "news-scroll-viewport" : "news-archive-grid"}
-            className={
-              compact
-                ? "md:max-h-[590px] md:overflow-y-auto md:pr-2 custom-lab-scroll"
-                : ""
-            }
+            className="w-full"
           >
             <div
-              className={
-                compact
-                  ? "flex overflow-x-auto snap-x snap-mandatory gap-4 pt-3 pb-4 -mx-3 px-3 no-scrollbar md:mx-0 md:px-1 md:pt-3 md:pb-8 md:grid md:grid-cols-2 lg:grid-cols-3 md:gap-6"
-                  : "grid grid-cols-1 gap-6 pt-3 pb-4 md:grid-cols-2 lg:grid-cols-3"
-              }
+              ref={newsTrackRef}
+              data-testid="news-carousel-track"
+              className="flex flex-nowrap overflow-x-auto snap-x snap-mandatory gap-6 pb-4 scroll-smooth no-scrollbar pt-2"
             >
               {visibleArticles.map((article) => (
                 <article
                   key={article.id}
-                  className={`cyber-glow-card flex flex-col justify-between rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-[#E9EFF6] dark:bg-slate-900/75 p-6 transition-all hover:-translate-y-1 ${
-                    compact
-                      ? "w-[84vw] max-w-[340px] shrink-0 snap-center md:w-auto md:max-w-none md:shrink"
-                      : ""
-                  }`}
+                  className="cyber-glow-card w-[82vw] md:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] shrink-0 snap-start flex flex-col justify-between rounded-2xl border border-slate-300/90 dark:border-slate-800 bg-[#E9EFF6] dark:bg-slate-900/75 p-6 transition-all hover:-translate-y-1"
                 >
                   <div>
                     <div className="mb-3 flex items-center justify-between gap-2 text-[11px]">
@@ -204,12 +239,6 @@ export function NewsSection({ compact = false }: NewsSectionProps) {
               ))}
             </div>
           </div>
-          {compact && visibleArticles.length > 6 && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none hidden md:block absolute inset-x-5 sm:inset-x-7 bottom-5 sm:bottom-7 h-10 rounded-b-2xl bg-gradient-to-t from-slate-200/90 via-slate-200/45 dark:from-slate-950/85 dark:via-slate-950/40 to-transparent"
-            />
-          )}
         </div>
       )}
 

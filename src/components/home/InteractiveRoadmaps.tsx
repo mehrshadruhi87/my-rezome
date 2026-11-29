@@ -18,6 +18,7 @@ import {
   CODEACADEMY_REALTIME_EVENT,
   type RealtimeSyncEventDetail,
 } from "../../lib/realtimeSync";
+import { pruneDeletedCourseFromLearningPaths } from "../../lib/accessControl";
 import { toPersianDigits } from "../../utils/formatters";
 import { getDictionary } from "../../lib/i18n";
 import { localizeRoadmapTrack } from "../../lib/contentLocalization";
@@ -66,6 +67,24 @@ export function InteractiveRoadmaps() {
       const detail = (ev as CustomEvent<RealtimeSyncEventDetail>).detail;
       if (!detail || detail.table === "learning_paths") {
         void loadPaths();
+        return;
+      }
+      if (detail.table === "courses" && detail.eventType === "DELETE") {
+        const oldRec = detail.oldRecord as
+          | { id?: string; slug?: string }
+          | null
+          | undefined;
+        if (oldRec?.id || oldRec?.slug) {
+          setRawTracks(
+            (prev) =>
+              pruneDeletedCourseFromLearningPaths(prev, {
+                id: oldRec.id,
+                slug: oldRec.slug,
+              }).tracks
+          );
+        } else {
+          void loadPaths();
+        }
       }
     };
     window.addEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);

@@ -64,6 +64,19 @@ export function CoursesPage() {
     const onRealtime = (ev: Event) => {
       const detail = (ev as CustomEvent<RealtimeSyncEventDetail>).detail;
       if (
+        detail?.table === "courses" &&
+        detail.eventType === "DELETE" &&
+        detail.oldRecord
+      ) {
+        const deletedId = String(detail.oldRecord.id ?? "");
+        const deletedSlug = String(detail.oldRecord.slug ?? "");
+        if (deletedId || deletedSlug) {
+          setCourses((prev) =>
+            prev.filter((c) => c.id !== deletedId && c.slug !== deletedSlug)
+          );
+        }
+      }
+      if (
         !detail ||
         detail.table === "courses" ||
         detail.table === "course_reviews" ||

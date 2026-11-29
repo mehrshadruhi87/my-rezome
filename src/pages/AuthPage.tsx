@@ -125,11 +125,15 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
         }
         const loggedUser = await login(emailCheck.normalized, password);
         toast.success(`خوش آمدید، ${loggedUser.name}`);
-        if (
-          (loggedUser.role === "ADMIN" || loggedUser.role === "INSTRUCTOR") &&
+        if (loggedUser.role === "ADMIN" && redirectTarget === "/dashboard") {
+          push("/admin");
+        } else if (
+          loggedUser.role === "INSTRUCTOR" &&
+          loggedUser.instructorStatus !== "pending" &&
+          loggedUser.instructorStatus !== "rejected" &&
           redirectTarget === "/dashboard"
         ) {
-          push("/admin");
+          push("/instructor");
         } else {
           push(redirectTarget);
         }

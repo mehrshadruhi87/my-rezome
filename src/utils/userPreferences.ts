@@ -278,21 +278,67 @@ export function applyUserPreferencesToDocument(
     !options?.respectAdminPalette ||
     hasUserCustomThemeOverride(options?.storage);
 
+  const DARK_ACCENT_SURFACES: Record<
+    AccentThemeId,
+    {
+      siteBg: string;
+      bgBase: string;
+      bgSurface: string;
+      slate950: string;
+      slate900: string;
+      slate800: string;
+      slate700: string;
+    }
+  > = {
+    galaxy_blue: {
+      siteBg: "#070b14",
+      bgBase: "#070b14",
+      bgSurface: "#0b1120",
+      slate950: "#030712",
+      slate900: "#0b1120",
+      slate800: "#1e293b",
+      slate700: "#334155",
+    },
+    emerald_green: {
+      siteBg: "#06110f",
+      bgBase: "#06110f",
+      bgSurface: "#0b1c19",
+      slate950: "#040c0a",
+      slate900: "#0b1c19",
+      slate800: "#132d28",
+      slate700: "#1e423b",
+    },
+    cyber_orange: {
+      siteBg: "#110e0c",
+      bgBase: "#110e0c",
+      bgSurface: "#1b1714",
+      slate950: "#090807",
+      slate900: "#1b1714",
+      slate800: "#2b241e",
+      slate700: "#3d332a",
+    },
+  };
+
   if (normalized.mode === "dark") {
     root.classList.add("dark");
     root.style.colorScheme = "dark";
     root.style.setProperty("--site-text", "#f8fafc");
     if (shouldApplyUserAccent) {
-      root.style.setProperty("--site-bg", "#070b14");
-      root.style.setProperty("--color-slate-950", "#030712");
-      root.style.setProperty("--color-slate-900", "#0b1120");
-      root.style.setProperty("--color-slate-800", "#1e293b");
-      root.style.setProperty("--color-slate-700", "#334155");
+      const darkSurface = DARK_ACCENT_SURFACES[normalized.accent];
+      root.style.setProperty("--site-bg", darkSurface.siteBg);
+      root.style.setProperty("--bg-base", darkSurface.bgBase);
+      root.style.setProperty("--bg-surface", darkSurface.bgSurface);
+      root.style.setProperty("--color-slate-950", darkSurface.slate950);
+      root.style.setProperty("--color-slate-900", darkSurface.slate900);
+      root.style.setProperty("--color-slate-800", darkSurface.slate800);
+      root.style.setProperty("--color-slate-700", darkSurface.slate700);
     }
   } else {
     root.classList.remove("dark");
     root.style.colorScheme = "light";
     root.style.setProperty("--site-bg", "#f1f5f9");
+    root.style.setProperty("--bg-base", "#f1f5f9");
+    root.style.setProperty("--bg-surface", "#e9eff6");
     root.style.setProperty("--surface-1", "#e9eff6");
     root.style.setProperty("--surface-2", "#e2e8f0");
     root.style.setProperty("--site-text", "#0f172a");

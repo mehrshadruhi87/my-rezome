@@ -9,6 +9,7 @@ import {
   isMissingTableError,
   recordSupabaseTableStatus,
 } from "./supabaseAdminSync";
+import { pruneDeletedCourseFromLearningPaths } from "./accessControl";
 
 export interface SupabaseLearningPathRow {
   id: string;
@@ -286,4 +287,41 @@ export async function deleteSupabaseLearningPath(
   });
 
   return { ok: true, missingTable };
+}
+
+export async function pruneDeletedCourseFromLocalLearningPaths(deleted: {
+  id?: string | null;
+  slug?: string | null;
+}): Promise<boolean> {
+  const current = readLocalLearningPaths() ?? getDefaultLearningPaths();
+  const { tracks: nextTracks, changed } = pruneDeletedCourseFromLearningPaths(
+    current,
+    deleted
+  );
+  if (!changed) return false;
+
+  writeLocalLearningPaths(nextTracks);
+
+  // Best-effort sync updated tracks to Supabase learning_paths table
+  const client = getSupabaseClient();
+  if (client) {
+    for (let i = 0; i < nextTracks.length; i += 1) {
+      if (nextTracks[i] === current[i]) continue;
+      const track = nextTracks[i];
+      try {
+        await client
+          .from("learning_paths")
+          .update({
+            milestones: track.milestones,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", track.id);
+      } catch {
+        // Non-blocking best-effort cleanup
+      }
+    }
+  }
+
+  dispatchRealtimeUpdate("learning_paths", "UPDATE");
+  return true;
 }

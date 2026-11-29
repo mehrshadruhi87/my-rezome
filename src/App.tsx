@@ -16,6 +16,7 @@ import { CheckoutPage } from "./pages/CheckoutPage";
 import { AuthPage } from "./pages/AuthPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { AdminPage } from "./pages/AdminPage";
+import { InstructorPanelPage } from "./pages/InstructorPanelPage";
 import { InteractiveRoadmaps } from "./components/home/InteractiveRoadmaps";
 import { LiveCodePlayground } from "./components/home/LiveCodePlayground";
 import { DailyChallengesSection } from "./components/home/DailyChallengesSection";
@@ -93,6 +94,9 @@ function AppRoutes() {
   if (cleanPath === "/dashboard") {
     return <DashboardPage />;
   }
+  if (cleanPath === "/instructor" || cleanPath.startsWith("/instructor/")) {
+    return <InstructorPanelPage />;
+  }
   if (cleanPath === "/admin" || cleanPath.startsWith("/admin/")) {
     return <AdminPage />;
   }
@@ -145,13 +149,14 @@ function AppShell() {
         </div>
       )}
       <main
-        className={`flex-1 w-full max-w-full ${
+        data-testid="app-main-content"
+        className={`relative flex-1 w-full max-w-full ${
           isHomeRoute ? "pt-0" : "pt-16 sm:pt-20 lower-emerald-cyber-bg"
         }`}
       >
         <AppRoutes />
       </main>
-      <div className="lower-emerald-cyber-bg w-full max-w-full">
+      <div className="relative lower-emerald-cyber-bg w-full max-w-full">
         <Footer />
       </div>
       <FloatingPreferencesPill />

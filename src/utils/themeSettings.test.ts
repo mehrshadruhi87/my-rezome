@@ -9,9 +9,11 @@ import {
   mergePlatformSettings,
 } from "./themeSettings";
 
-test("provides 5 distinct theme palettes and 5 Persian font families", () => {
+test("provides 5 distinct theme palettes with Galactic Blue (آبی کهکشانی) first and 5 Persian font families", () => {
   assert.equal(THEME_PALETTES.length, 5);
   assert.equal(SITE_FONTS.length, 5);
+  assert.ok(THEME_PALETTES[0].name.includes("آبی کهکشانی"));
+  assert.equal(THEME_PALETTES[0].cssVars["--accent-500"], "#3b82f6");
 
   const ids = new Set(THEME_PALETTES.map((p) => p.id));
   assert.equal(ids.size, 5);
@@ -19,6 +21,8 @@ test("provides 5 distinct theme palettes and 5 Persian font families", () => {
     assert.equal(palette.swatches.length, 5);
     assert.ok(palette.cssVars["--color-indigo-600"].startsWith("#"));
     assert.ok(palette.cssVars["--site-bg"].startsWith("#"));
+    assert.ok(palette.cssVars["--bg-base"].startsWith("#"));
+    assert.ok(palette.cssVars["--bg-surface"].startsWith("#"));
   }
 });
 

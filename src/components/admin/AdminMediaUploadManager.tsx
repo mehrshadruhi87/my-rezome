@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { apiRequest } from "../../lib/api";
+import { uploadCourseAssetToSupabase } from "../../lib/supabaseStorage";
 import { useAuth } from "../../context/AuthContext";
 import type {
   ChapterItem,
@@ -43,7 +44,11 @@ export function AdminMediaUploadManager({
   const [loadingCourse, setLoadingCourse] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [videoUploadProgress, setVideoUploadProgress] = useState(0);
+  const [videoUploadError, setVideoUploadError] = useState<string | null>(null);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [fileUploadProgress, setFileUploadProgress] = useState(0);
+  const [fileUploadError, setFileUploadError] = useState<string | null>(null);
 
   // New URL attachment quick inputs
   const [attTitle, setAttTitle] = useState("");
@@ -113,32 +118,34 @@ export function AdminMediaUploadManager({
 
   const handleUploadVideoFile = async (file: File) => {
     setUploadingVideo(true);
+    setVideoUploadProgress(10);
+    setVideoUploadError(null);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("folder", "videos");
-      const res = await apiRequest<{ url: string }>("/api/uploads", {
-        method: "POST",
-        body: formData,
+      const { url } = await uploadCourseAssetToSupabase(file, {
+        folder: "lessons",
+        onProgress: (pct) => setVideoUploadProgress(pct),
       });
-      updateCurrentLesson((les) => ({ ...les, videoUrl: res.url }));
-      toast.success("ویدیو با موفقیت آپلود و به جلسه متصل شد.");
+      updateCurrentLesson((les) => ({ ...les, videoUrl: url }));
+      toast.success("ویدیو با موفقیت در فضای ابری ذخیره و به جلسه متصل شد.");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "خطا در آپلود ویدیو");
+      const message =
+        err instanceof Error ? err.message : "خطا در آپلود ویدیو";
+      setVideoUploadError(message);
+      toast.error(message);
     } finally {
       setUploadingVideo(false);
+      setVideoUploadProgress(0);
     }
   };
 
   const handleUploadAttachmentFile = async (file: File) => {
     setUploadingFile(true);
+    setFileUploadProgress(10);
+    setFileUploadError(null);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("folder", "attachments");
-      const res = await apiRequest<{ url: string }>("/api/uploads", {
-        method: "POST",
-        body: formData,
+      const { url } = await uploadCourseAssetToSupabase(file, {
+        folder: "attachments",
+        onProgress: (pct) => setFileUploadProgress(pct),
       });
       const sizeKb = file.size / 1024;
       const readableSize =
@@ -149,7 +156,7 @@ export function AdminMediaUploadManager({
       const nextAtt: LessonAttachmentItem = {
         id: `att_${Date.now()}`,
         title: file.name,
-        fileUrl: res.url,
+        fileUrl: url,
         fileType: ext,
         fileSize: readableSize,
       };
@@ -157,11 +164,14 @@ export function AdminMediaUploadManager({
         ...les,
         attachments: [...(les.attachments || []), nextAtt],
       }));
-      toast.success(`فایل «${file.name}» به ضمیمه‌های جلسه اضافه شد.`);
+      toast.success(`فایل «${file.name}» در فضای ابری ذخیره و به ضمیمه‌ها اضافه شد.`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "خطا در آپلود فایل");
+      const message = err instanceof Error ? err.message : "خطا در آپلود فایل";
+      setFileUploadError(message);
+      toast.error(message);
     } finally {
       setUploadingFile(false);
+      setFileUploadProgress(0);
     }
   };
 
@@ -345,7 +355,9 @@ export function AdminMediaUploadManager({
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--accent-600)] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[var(--accent-500)] transition-colors">
                 <Upload className="h-3.5 w-3.5" />
                 <span>
-                  {uploadingVideo ? "در حال آپلود..." : "آپلود فایل ویدیو"}
+                  {uploadingVideo
+                    ? `در حال آپلود (${toPersianDigits(videoUploadProgress)}٪)...`
+                    : "آپلود فایل ویدیو"}
                 </span>
                 <input
                   type="file"
@@ -360,6 +372,29 @@ export function AdminMediaUploadManager({
                 />
               </label>
             </div>
+
+            {uploadingVideo && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  <span>در حال انتقال مستقیم ویدیو به فضای ابری...</span>
+                  <span className="tabular-nums">
+                    {toPersianDigits(videoUploadProgress)}٪
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-300 dark:bg-slate-800">
+                  <div
+                    className="h-full rounded-full bg-[var(--accent-500)] transition-all duration-300"
+                    style={{ width: `${videoUploadProgress}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {videoUploadError && (
+              <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                {videoUploadError}
+              </div>
+            )}
 
             <div>
               <label
@@ -409,7 +444,9 @@ export function AdminMediaUploadManager({
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-500 transition-colors">
                 <FileUp className="h-3.5 w-3.5" />
                 <span>
-                  {uploadingFile ? "در حال آپلود..." : "آپلود فایل ضمیمه"}
+                  {uploadingFile
+                    ? `در حال آپلود (${toPersianDigits(fileUploadProgress)}٪)...`
+                    : "آپلود فایل ضمیمه"}
                 </span>
                 <input
                   type="file"
@@ -423,6 +460,29 @@ export function AdminMediaUploadManager({
                 />
               </label>
             </div>
+
+            {uploadingFile && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  <span>در حال آپلود فایل ضمیمه به فضای ابری...</span>
+                  <span className="tabular-nums">
+                    {toPersianDigits(fileUploadProgress)}٪
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-300 dark:bg-slate-800">
+                  <div
+                    className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                    style={{ width: `${fileUploadProgress}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {fileUploadError && (
+              <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                {fileUploadError}
+              </div>
+            )}
 
             {/* Add attachment by URL */}
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">

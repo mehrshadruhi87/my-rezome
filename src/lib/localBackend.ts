@@ -27,6 +27,10 @@ import {
   mergePlatformSettings,
 } from "../utils/themeSettings";
 import {
+  isBase64DataUrl,
+  uploadCourseAssetToSupabase,
+} from "./supabaseStorage";
+import {
   approveOrUpdateInstructorInSupabase,
   deleteSupabaseNews,
   deleteSupabaseReview,
@@ -87,9 +91,17 @@ import {
   updateSupabaseCourseReviewStatus,
 } from "./courseReviews";
 import { dispatchRealtimeUpdate } from "./realtimeSync";
+import {
+  BANNED_ACCOUNT_MESSAGE,
+  isAdminIdentity,
+  isCourseOwnedByInstructor,
+  isUserBannedRecord,
+} from "./accessControl";
+import { pruneDeletedCourseFromLocalLearningPaths } from "./learningPathsSync";
 
 export const DB_STORAGE_KEY = "codeacademy_db_v1";
 export const SETTINGS_STORAGE_KEY = "codeacademy_platform_settings_v1";
+export const DELETED_COURSE_IDS_KEY = "codeacademy_deleted_course_ids_v1";
 export const AUTH_TOKEN_KEY = "codeacademy_auth_token";
 export const SESSION_USER_KEY = "codeacademy_session_user_v1";
 
@@ -135,6 +147,7 @@ export interface DbUser {
   phone: string | null;
   bio: string | null;
   isActive?: boolean;
+  isBanned?: boolean;
   isEmailVerified?: boolean;
   instructorStatus?: InstructorStatus | null;
   createdAt: string;
@@ -173,6 +186,7 @@ export interface DbCourse {
   instructorSharePercent?: number;
   instructorDiscountPercent?: number;
   instructorId?: string | null;
+  instructorEmail?: string | null;
   level: CourseLevel;
   duration: string;
   prerequisites: string;
@@ -276,6 +290,13 @@ export function verifyPasswordSync(password: string, storedHash: string): boolea
 }
 
 export function toPublicUser(user: DbUser): PublicUser {
+  const isBanned = isUserBannedRecord({
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    isBanned: user.isBanned,
+    isActive: user.isActive,
+  });
   return {
     id: user.id,
     name: user.name,
@@ -284,7 +305,8 @@ export function toPublicUser(user: DbUser): PublicUser {
     role: user.role,
     phone: user.phone,
     bio: user.bio,
-    isActive: user.isActive !== false,
+    isActive: !isBanned,
+    isBanned,
     isEmailVerified: Boolean(user.isEmailVerified),
     instructorStatus: user.instructorStatus ?? null,
     createdAt: user.createdAt,
@@ -1209,9 +1231,55 @@ function migrateSchemaExtensions(db: DatabaseSchema): boolean {
       db.settings.heroSubtitle = DEFAULT_PLATFORM_SETTINGS.heroSubtitle;
       changed = true;
     }
+    if (
+      db.settings.defaultPalette === "indigo_slate" ||
+      db.settings.themePalette === "indigo_slate"
+    ) {
+      db.settings.defaultPalette = "galaxy_blue";
+      db.settings.themePalette = "galaxy_blue";
+      changed = true;
+    }
   }
 
   return changed;
+}
+
+export function stripBase64Payloads<T>(value: T): T {
+  const visit = (node: unknown, parentKey?: string): unknown => {
+    if (typeof node === "string") {
+      if (isBase64DataUrl(node)) {
+        return parentKey === "thumbnail"
+          ? "/src/assets/images/course_nextjs_fullstack_1794952831549.jpg"
+          : "";
+      }
+      return node;
+    }
+    if (Array.isArray(node)) {
+      return node.map((item) => visit(item, parentKey));
+    }
+    if (node && typeof node === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+        out[k] = visit(v, k);
+      }
+      return out;
+    }
+    return node;
+  };
+  return visit(value) as T;
+}
+
+export function safeStorageSetItem(
+  storage: StorageAdapter,
+  key: string,
+  value: string
+): boolean {
+  try {
+    storage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function readAuthoritativeStoredSettings(
@@ -1230,10 +1298,35 @@ function readAuthoritativeStoredSettings(
   return null;
 }
 
+function readDeletedCourseIds(storage: StorageAdapter): Set<string> {
+  try {
+    const raw = storage.getItem(DELETED_COURSE_IDS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return new Set(parsed.map((id) => String(id)));
+    }
+  } catch {
+    // Ignore corrupted tombstone cache
+  }
+  return new Set();
+}
+
+function recordDeletedCourseId(id: string, storage: StorageAdapter): void {
+  try {
+    const set = readDeletedCourseIds(storage);
+    set.add(id);
+    storage.setItem(DELETED_COURSE_IDS_KEY, JSON.stringify(Array.from(set)));
+  } catch {
+    // Ignore storage quota failures
+  }
+}
+
 export function readLocalDb(
   storage: StorageAdapter = getDefaultStorage()
 ): DatabaseSchema {
   const persistedSettings = readAuthoritativeStoredSettings(storage);
+  const deletedCourseIds = readDeletedCourseIds(storage);
   try {
     const raw = storage.getItem(DB_STORAGE_KEY);
     if (raw) {
@@ -1252,6 +1345,22 @@ export function readLocalDb(
         let needsSave = migrateLegacyDemoUsers(db);
         if (migrateSchemaExtensions(db)) {
           needsSave = true;
+        }
+        if (deletedCourseIds.size > 0) {
+          const beforeLen = db.courses.length;
+          db.courses = db.courses.filter((c) => !deletedCourseIds.has(c.id));
+          if (db.courses.length !== beforeLen) {
+            db.enrollments = db.enrollments.filter(
+              (e) => !deletedCourseIds.has(e.courseId)
+            );
+            db.reviews = db.reviews.filter(
+              (r) => !deletedCourseIds.has(r.courseId)
+            );
+            db.contentSubmissions = db.contentSubmissions.filter(
+              (s) => !deletedCourseIds.has(s.courseId)
+            );
+            needsSave = true;
+          }
         }
         const normalizedSettings = persistedSettings
           ? persistedSettings
@@ -1272,6 +1381,15 @@ export function readLocalDb(
     // Re-seed if localStorage contains corrupted JSON
   }
   const seed = buildSeedData();
+  if (deletedCourseIds.size > 0) {
+    seed.courses = seed.courses.filter((c) => !deletedCourseIds.has(c.id));
+    seed.enrollments = seed.enrollments.filter(
+      (e) => !deletedCourseIds.has(e.courseId)
+    );
+    seed.reviews = seed.reviews.filter(
+      (r) => !deletedCourseIds.has(r.courseId)
+    );
+  }
   if (persistedSettings) {
     seed.settings = persistedSettings;
   }
@@ -1284,17 +1402,24 @@ export function writeLocalDb(
   storage: StorageAdapter = getDefaultStorage(),
   options?: { syncSettings?: boolean }
 ): void {
+  const sanitized = stripBase64Payloads(data);
+  const deletedCourseIds = readDeletedCourseIds(storage);
+  if (deletedCourseIds.size > 0) {
+    sanitized.courses = sanitized.courses.filter(
+      (c) => !deletedCourseIds.has(c.id)
+    );
+  }
   if (options?.syncSettings) {
-    const normalized = mergePlatformSettings(data.settings);
-    data.settings = normalized;
-    storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
+    const normalized = mergePlatformSettings(sanitized.settings);
+    sanitized.settings = normalized;
+    safeStorageSetItem(storage, SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
   } else {
     const authoritative = readAuthoritativeStoredSettings(storage);
     if (authoritative) {
-      data.settings = authoritative;
+      sanitized.settings = authoritative;
     }
   }
-  storage.setItem(DB_STORAGE_KEY, JSON.stringify(data));
+  safeStorageSetItem(storage, DB_STORAGE_KEY, JSON.stringify(sanitized));
 }
 
 function serializeCourseSummary(
@@ -1303,6 +1428,10 @@ function serializeCourseSummary(
 ): CourseSummary {
   const cat = db.categories.find((c) => c.id === course.categoryId);
   const ratingStats = computeCourseRatingStats(db.reviews, course.id);
+  const normalizedStatus = normalizeModerationStatus(
+    course.moderationStatus,
+    "approved"
+  );
   return {
     id: course.id,
     title: course.title,
@@ -1321,6 +1450,7 @@ function serializeCourseSummary(
         ? course.instructorDiscountPercent
         : 0,
     instructorId: course.instructorId ?? null,
+    instructorEmail: course.instructorEmail ?? null,
     level: course.level,
     duration: course.duration,
     instructorName: course.instructorName,
@@ -1330,10 +1460,8 @@ function serializeCourseSummary(
     reviewCount: ratingStats.reviewCount,
     isPublished: course.isPublished,
     isFeatured: course.isFeatured,
-    moderationStatus: normalizeModerationStatus(
-      course.moderationStatus,
-      "approved"
-    ),
+    moderationStatus: normalizedStatus,
+    approvalStatus: normalizedStatus,
     rejectionReason: course.rejectionReason ?? null,
     categoryId: course.categoryId,
     category: cat
@@ -1344,6 +1472,10 @@ function serializeCourseSummary(
 }
 
 function toSupabaseCourseRow(course: DbCourse): SupabaseCourseRow {
+  const normalizedStatus = normalizeModerationStatus(
+    course.moderationStatus,
+    "approved"
+  );
   return {
     id: course.id,
     title: course.title,
@@ -1364,6 +1496,7 @@ function toSupabaseCourseRow(course: DbCourse): SupabaseCourseRow {
         ? course.instructorDiscountPercent
         : 0,
     instructor_id: course.instructorId ?? null,
+    instructor_email: course.instructorEmail ?? null,
     instructor_name: course.instructorName,
     instructor_title: course.instructorTitle,
     instructor_bio: course.instructorBio,
@@ -1375,7 +1508,8 @@ function toSupabaseCourseRow(course: DbCourse): SupabaseCourseRow {
     rating: course.rating,
     is_published: Boolean(course.isPublished),
     is_featured: Boolean(course.isFeatured),
-    status: normalizeModerationStatus(course.moderationStatus, "approved"),
+    status: normalizedStatus,
+    approval_status: normalizedStatus,
     rejection_reason: course.rejectionReason ?? null,
     category_id: course.categoryId,
     chapters: course.chapters,
@@ -1418,6 +1552,7 @@ function fromSupabaseCourseRow(row: SupabaseCourseRow): DbCourse {
         ? row.instructor_discount_percent
         : 0,
     instructorId: row.instructor_id ?? null,
+    instructorEmail: row.instructor_email ?? null,
     instructorName: String(row.instructor_name || "مدرس کدآکادمی"),
     instructorTitle: String(row.instructor_title || "مهندس نرم‌افزار"),
     instructorBio: String(row.instructor_bio || ""),
@@ -1429,7 +1564,10 @@ function fromSupabaseCourseRow(row: SupabaseCourseRow): DbCourse {
     rating: Number(row.rating) || 5.0,
     isPublished: Boolean(row.is_published),
     isFeatured: Boolean(row.is_featured),
-    moderationStatus: normalizeModerationStatus(row.status, "approved"),
+    moderationStatus: normalizeModerationStatus(
+      row.approval_status ?? row.status,
+      "approved"
+    ),
     rejectionReason: row.rejection_reason ?? null,
     categoryId: String(row.category_id || "cat_frontend"),
     chapters: Array.isArray(row.chapters) ? (row.chapters as DbChapter[]) : [],
@@ -1466,9 +1604,11 @@ async function hydrateCatalogFromSupabase(
     changed = true;
   }
 
+  const deletedCourseIds = readDeletedCourseIds(storage);
   if (coursesRes.ok && coursesRes.data.length > 0) {
     for (const row of coursesRes.data) {
       const mapped = fromSupabaseCourseRow(row);
+      if (deletedCourseIds.has(mapped.id)) continue;
       const idx = db.courses.findIndex((c) => c.id === mapped.id);
       if (idx !== -1) {
         db.courses[idx] = mapped;
@@ -1582,7 +1722,7 @@ function writeCachedSessionUser(
     enrolledCourseIds: normalizeEnrolledCourses(enrolledCourseIds),
     createdAt: user.createdAt,
   };
-  storage.setItem(SESSION_USER_KEY, JSON.stringify(payload));
+  safeStorageSetItem(storage, SESSION_USER_KEY, JSON.stringify(payload));
 }
 
 export function syncSupabaseAuthSessionToLocalStore(
@@ -1605,6 +1745,13 @@ export function syncSupabaseAuthSessionToLocalStore(
   const previousId = existingIdx !== -1 ? db.users[existingIdx].id : null;
   const existingUser = existingIdx !== -1 ? db.users[existingIdx] : null;
 
+  const preservedBanned = Boolean(user.isBanned || existingUser?.isBanned);
+  const preservedActive = preservedBanned
+    ? false
+    : existingUser
+      ? Boolean(existingUser.isActive && (user.isActive ?? true))
+      : (user.isActive ?? true);
+
   const syncedDbUser: DbUser = {
     id: user.id,
     name: user.name,
@@ -1619,7 +1766,8 @@ export function syncSupabaseAuthSessionToLocalStore(
         : existingUser?.role ?? "STUDENT",
     phone: user.phone ?? existingUser?.phone ?? null,
     bio: user.bio ?? existingUser?.bio ?? null,
-    isActive: true,
+    isActive: preservedActive,
+    isBanned: preservedBanned,
     isEmailVerified: user.isEmailVerified ?? true,
     instructorStatus:
       user.instructorStatus ?? existingUser?.instructorStatus ?? null,
@@ -1667,7 +1815,7 @@ export function syncSupabaseAuthSessionToLocalStore(
   );
 
   writeLocalDb(db, storage);
-  storage.setItem(AUTH_TOKEN_KEY, signLocalToken(user.id));
+  safeStorageSetItem(storage, AUTH_TOKEN_KEY, signLocalToken(user.id));
   writeCachedSessionUser(storage, toPublicUser(syncedDbUser), mergedEnrolled);
   return mergedEnrolled;
 }
@@ -1723,15 +1871,29 @@ function syncSupabaseUserRowIntoDb(
   const existingIdx = db.users.findIndex(
     (u) => u.id === row.id || u.email.toLowerCase() === normalizedEmail
   );
+  const existingUser = existingIdx !== -1 ? db.users[existingIdx] : null;
+  const resolvedRole = normalizeRole(row.role);
+  const hasRemoteBanFlag =
+    row.is_banned !== undefined && row.is_banned !== null
+      ? Boolean(row.is_banned)
+      : row.is_active !== undefined && row.is_active !== null
+        ? !Boolean(row.is_active)
+        : existingUser
+          ? isUserBannedRecord(existingUser)
+          : false;
+  const isBanned = isAdminIdentity({ email: normalizedEmail, role: resolvedRole })
+    ? false
+    : hasRemoteBanFlag;
   const syncedUser: DbUser = {
     id: String(row.id),
     name: String(row.name || "کاربر"),
     email: normalizedEmail,
     passwordHash: String(row.password || ""),
-    role: normalizeRole(row.role),
-    phone: existingIdx !== -1 ? db.users[existingIdx].phone : null,
-    bio: existingIdx !== -1 ? db.users[existingIdx].bio : null,
-    isActive: existingIdx !== -1 ? db.users[existingIdx].isActive !== false : true,
+    role: resolvedRole,
+    phone: existingUser ? existingUser.phone : null,
+    bio: existingUser ? existingUser.bio : null,
+    isActive: !isBanned,
+    isBanned,
     isEmailVerified: true,
     createdAt: row.created_at || new Date().toISOString(),
   };
@@ -1755,6 +1917,25 @@ function syncSupabaseUserRowIntoDb(
     }
   }
   return { user: syncedUser, enrolledCourseIds };
+}
+
+export function isLocalUserBanned(
+  id?: string | null,
+  email?: string | null,
+  storage: StorageAdapter = getDefaultStorage()
+): boolean {
+  try {
+    const db = readLocalDb(storage);
+    const normalizedEmail = String(email ?? "").trim().toLowerCase();
+    const matched = db.users.find(
+      (u) =>
+        (id && u.id === id) ||
+        (normalizedEmail && u.email.toLowerCase() === normalizedEmail)
+    );
+    return matched ? isUserBannedRecord(matched) : false;
+  } catch {
+    return false;
+  }
 }
 
 let activeAppSessionUser: PublicUser | null = null;
@@ -1907,7 +2088,8 @@ function getAuthenticatedUser(
 async function resolveLiveAuthenticatedSession(
   db: DatabaseSchema,
   storage: StorageAdapter,
-  headers?: Record<string, string>
+  headers?: Record<string, string>,
+  options?: { rejectIfBanned?: boolean }
 ): Promise<{ user: DbUser | null; enrolledCourseIds: string[] }> {
   const localUser = getAuthenticatedUser(db, storage, headers);
   if (!localUser) {
@@ -1940,6 +2122,16 @@ async function resolveLiveAuthenticatedSession(
     if (resolved.instructorStatus) {
       synced.instructorStatus = resolved.instructorStatus;
     }
+    if (
+      isUserBannedRecord(synced) &&
+      !isAdminIdentity({ email: synced.email, role: synced.role })
+    ) {
+      writeLocalDb(db, storage);
+      if (options?.rejectIfBanned) {
+        throw new LocalApiError(BANNED_ACCOUNT_MESSAGE, 403);
+      }
+      return { user: null, enrolledCourseIds: [] };
+    }
     const localEnrolled = db.enrollments
       .filter((e) => e.userId === synced.id)
       .map((e) => e.courseId);
@@ -1947,6 +2139,16 @@ async function resolveLiveAuthenticatedSession(
     writeLocalDb(db, storage);
     writeCachedSessionUser(storage, toPublicUser(synced), mergedEnrolled);
     return { user: synced, enrolledCourseIds: mergedEnrolled };
+  }
+
+  if (
+    isUserBannedRecord(localUser) &&
+    !isAdminIdentity({ email: localUser.email, role: localUser.role })
+  ) {
+    if (options?.rejectIfBanned) {
+      throw new LocalApiError(BANNED_ACCOUNT_MESSAGE, 403);
+    }
+    return { user: null, enrolledCourseIds: [] };
   }
 
   if (instructorRow) {
@@ -1975,6 +2177,16 @@ async function resolveLiveAuthenticatedSession(
   return { user: localUser, enrolledCourseIds: mergedEnrolled };
 }
 
+function getInstructorProfileId(db: DatabaseSchema, user: DbUser): string | null {
+  const emailLower = user.email.toLowerCase().trim();
+  const profile = db.instructors.find(
+    (inst) =>
+      inst.userId === user.id ||
+      (emailLower && inst.email.toLowerCase().trim() === emailLower)
+  );
+  return profile?.id ?? null;
+}
+
 function requireUser(
   db: DatabaseSchema,
   storage: StorageAdapter,
@@ -1983,6 +2195,9 @@ function requireUser(
   const user = getAuthenticatedUser(db, storage, headers);
   if (!user) {
     throw new LocalApiError("برای ادامه ابتدا وارد حساب کاربری خود شوید.", 401);
+  }
+  if (isUserBannedRecord(user)) {
+    throw new LocalApiError(BANNED_ACCOUNT_MESSAGE, 403);
   }
   return user;
 }
@@ -2137,6 +2352,9 @@ export async function dispatchLocalApiRequest<T>(
       const sbLookup = await fetchSupabaseUserByEmail(lookupEmail);
       if (sbLookup.ok && sbLookup.data) {
         const row = sbLookup.data;
+        if (isUserBannedRecord(row)) {
+          throw new LocalApiError(BANNED_ACCOUNT_MESSAGE, 403);
+        }
         const passwordMatches =
           verifyPasswordSync(rawPassword, String(row.password || "")) ||
           String(row.password || "") === rawPassword;
@@ -2148,11 +2366,8 @@ export async function dispatchLocalApiRequest<T>(
         enrolledCourseIds = synced.enrolledCourseIds;
         writeLocalDb(db, storage);
       } else if (localAliasMatch) {
-        if (localAliasMatch.isActive === false) {
-          throw new LocalApiError(
-            "حساب کاربری شما توسط مدیریت مسدود شده است.",
-            403
-          );
+        if (isUserBannedRecord(localAliasMatch)) {
+          throw new LocalApiError(BANNED_ACCOUNT_MESSAGE, 403);
         }
         if (!verifyPasswordSync(rawPassword, localAliasMatch.passwordHash)) {
           throw new LocalApiError("رمز عبور اشتباه است.", 401);
@@ -2183,7 +2398,7 @@ export async function dispatchLocalApiRequest<T>(
     }
 
     const token = signLocalToken(user.id);
-    storage.setItem(AUTH_TOKEN_KEY, token);
+    safeStorageSetItem(storage, AUTH_TOKEN_KEY, token);
     writeCachedSessionUser(storage, toPublicUser(user), enrolledCourseIds);
     return {
       user: toPublicUser(user),
@@ -2284,7 +2499,7 @@ export async function dispatchLocalApiRequest<T>(
     }
     writeLocalDb(db, storage);
     const token = signLocalToken(newUser.id);
-    storage.setItem(AUTH_TOKEN_KEY, token);
+    safeStorageSetItem(storage, AUTH_TOKEN_KEY, token);
     writeCachedSessionUser(storage, toPublicUser(newUser), []);
     return {
       user: toPublicUser(newUser),
@@ -2388,7 +2603,7 @@ export async function dispatchLocalApiRequest<T>(
     writeLocalDb(db, storage);
 
     const token = signLocalToken(newUser.id);
-    storage.setItem(AUTH_TOKEN_KEY, token);
+    safeStorageSetItem(storage, AUTH_TOKEN_KEY, token);
     writeCachedSessionUser(storage, toPublicUser(newUser), []);
 
     return {
@@ -2597,23 +2812,30 @@ export async function dispatchLocalApiRequest<T>(
     const q = (params.get("q") ?? "").trim().toLowerCase();
     const featured = params.get("featured") === "true";
     const includeUnpublished = params.get("includeUnpublished") === "true";
+    const scope = (params.get("scope") ?? "").trim().toLowerCase();
 
     const user = getAuthenticatedUser(db, storage, headers);
     const isAdminViewer =
       includeUnpublished &&
-      user?.role === "ADMIN" &&
-      user.email.toLowerCase() === ADMIN_EMAIL;
-    const isInstructorViewer =
-      includeUnpublished && user?.role === "INSTRUCTOR";
+      scope !== "instructor" &&
+      isAdminIdentity(user);
+    const isInstructorScoped =
+      (scope === "instructor" || includeUnpublished) &&
+      Boolean(user) &&
+      !isAdminViewer;
+    const instructorProfileId =
+      user && isInstructorScoped ? getInstructorProfileId(db, user) : null;
 
     let filtered = db.courses.filter((c) => {
       if (isAdminViewer) return true;
-      if (isInstructorViewer && user) {
-        return (
-          isCoursePubliclyVisible(c) ||
-          c.instructorId === user.id ||
-          c.instructorName.toLowerCase() === user.name.toLowerCase()
-        );
+      if (isInstructorScoped && user) {
+        if (isUserBannedRecord(user)) return false;
+        return isCourseOwnedByInstructor(c, {
+          id: user.id,
+          email: user.email,
+          role: user.role,
+          instructorProfileId,
+        });
       }
       return isCoursePubliclyVisible(c);
     });
@@ -3076,8 +3298,16 @@ export async function dispatchLocalApiRequest<T>(
   // --- STUDENT DASHBOARD ---
   if (method === "GET" && pathname === "/api/student/dashboard") {
     const { user: liveUser, enrolledCourseIds: liveEnrolledIds } =
-      await resolveLiveAuthenticatedSession(db, storage, headers);
+      await resolveLiveAuthenticatedSession(db, storage, headers, {
+        rejectIfBanned: true,
+      });
     const currentUser = liveUser ?? requireUser(db, storage, headers);
+    if (
+      isUserBannedRecord(currentUser) &&
+      !isAdminIdentity({ email: currentUser.email, role: currentUser.role })
+    ) {
+      throw new LocalApiError(BANNED_ACCOUNT_MESSAGE, 403);
+    }
     const enrolledIds = liveEnrolledIds;
 
     const enrolledCourses = db.courses
@@ -3224,11 +3454,31 @@ export async function dispatchLocalApiRequest<T>(
     } as T;
   }
 
+  // --- INSTRUCTOR SCOPED SUBMISSIONS ---
+  if (method === "GET" && pathname === "/api/instructor/submissions") {
+    const actor = requireAdminOrApprovedInstructor(db, storage, headers);
+    await hydrateCatalogFromSupabase(db, storage);
+    const isAdmin = isAdminIdentity(actor);
+    const emailLower = actor.email.toLowerCase().trim();
+    const list = isAdmin
+      ? db.contentSubmissions
+      : db.contentSubmissions.filter(
+          (s) =>
+            s.instructorId === actor.id ||
+            (emailLower && s.instructorEmail.toLowerCase().trim() === emailLower)
+        );
+    return {
+      submissions: [...list].sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      ),
+    } as T;
+  }
+
   // --- ADMIN / APPROVED INSTRUCTOR COURSES ---
   if (method === "POST" && pathname === "/api/admin/courses") {
     const actor = requireAdminOrApprovedInstructor(db, storage, headers);
-    const isSuperAdmin =
-      actor.role === "ADMIN" && actor.email.toLowerCase() === ADMIN_EMAIL;
+    const isSuperAdmin = isAdminIdentity(actor);
     if (!body.title?.trim() || !body.categoryId) {
       throw new LocalApiError("عنوان دوره و دسته‌بندی الزامی است.", 400);
     }
@@ -3270,7 +3520,10 @@ export async function dispatchLocalApiRequest<T>(
               Math.max(0, Number(body.instructorDiscountPercent) || 0)
             )
           : 0,
-      instructorId: actor.role === "INSTRUCTOR" ? actor.id : null,
+      instructorId: isSuperAdmin ? (body.instructorId ?? null) : actor.id,
+      instructorEmail: isSuperAdmin
+        ? (body.instructorEmail ?? null)
+        : actor.email.toLowerCase().trim(),
       level: body.level || "ALL_LEVELS",
       duration: String(body.duration || "۲۰ ساعت").trim(),
       prerequisites: String(
@@ -3382,12 +3635,28 @@ export async function dispatchLocalApiRequest<T>(
   );
   if (method === "POST" && adminCourseDupMatch) {
     const actor = requireAdminOrApprovedInstructor(db, storage, headers);
-    const isSuperAdmin =
-      actor.role === "ADMIN" && actor.email.toLowerCase() === ADMIN_EMAIL;
+    const isSuperAdmin = isAdminIdentity(actor);
+    const instructorProfileId = isSuperAdmin
+      ? null
+      : getInstructorProfileId(db, actor);
     const id = decodeURIComponent(adminCourseDupMatch[1]);
     const existing = db.courses.find((c) => c.id === id);
     if (!existing) {
       throw new LocalApiError("دوره مورد نظر یافت نشد.", 404);
+    }
+    if (
+      !isSuperAdmin &&
+      !isCourseOwnedByInstructor(existing, {
+        id: actor.id,
+        email: actor.email,
+        role: actor.role,
+        instructorProfileId,
+      })
+    ) {
+      throw new LocalApiError(
+        "کپی دوره سایر مدرسان یا دوره‌های پلتفرم مجاز نیست.",
+        403
+      );
     }
     const now = new Date().toISOString();
     const copy: DbCourse = {
@@ -3400,6 +3669,9 @@ export async function dispatchLocalApiRequest<T>(
       moderationStatus: isSuperAdmin ? "approved" : "pending",
       rejectionReason: null,
       instructorId: isSuperAdmin ? existing.instructorId ?? null : actor.id,
+      instructorEmail: isSuperAdmin
+        ? existing.instructorEmail ?? null
+        : actor.email.toLowerCase().trim(),
       studentsCount: 0,
       chapters: existing.chapters.map((ch) => ({
         ...ch,
@@ -3440,13 +3712,29 @@ export async function dispatchLocalApiRequest<T>(
   const adminCourseMatch = pathname.match(/^\/api\/admin\/courses\/([^/]+)$/);
   if (adminCourseMatch) {
     const actor = requireAdminOrApprovedInstructor(db, storage, headers);
-    const isSuperAdmin =
-      actor.role === "ADMIN" && actor.email.toLowerCase() === ADMIN_EMAIL;
+    const isSuperAdmin = isAdminIdentity(actor);
+    const instructorProfileId = isSuperAdmin
+      ? null
+      : getInstructorProfileId(db, actor);
     const id = decodeURIComponent(adminCourseMatch[1]);
 
     if (method === "GET") {
       const course = db.courses.find((c) => c.id === id);
       if (!course) throw new LocalApiError("دوره یافت نشد.", 404);
+      if (
+        !isSuperAdmin &&
+        !isCourseOwnedByInstructor(course, {
+          id: actor.id,
+          email: actor.email,
+          role: actor.role,
+          instructorProfileId,
+        })
+      ) {
+        throw new LocalApiError(
+          "دسترسی به جزئیات ویرایش دوره سایر مدرسان یا پلتفرم مجاز نیست.",
+          403
+        );
+      }
       return { course } as T;
     }
 
@@ -3456,10 +3744,17 @@ export async function dispatchLocalApiRequest<T>(
       const existing = db.courses[idx];
       if (
         !isSuperAdmin &&
-        existing.instructorId &&
-        existing.instructorId !== actor.id
+        !isCourseOwnedByInstructor(existing, {
+          id: actor.id,
+          email: actor.email,
+          role: actor.role,
+          instructorProfileId,
+        })
       ) {
-        throw new LocalApiError("ویرایش دوره سایر مدرسان مجاز نیست.", 403);
+        throw new LocalApiError(
+          "ویرایش دوره سایر مدرسان یا دوره‌های پلتفرم مجاز نیست.",
+          403
+        );
       }
 
       const cleanSlug = body.slug?.trim()
@@ -3516,14 +3811,7 @@ export async function dispatchLocalApiRequest<T>(
         (nextLessonCount !== prevLessonCount ||
           JSON.stringify(nextChapters) !== JSON.stringify(existing.chapters));
 
-      const nextModerationStatus: ModerationStatus = isSuperAdmin
-        ? normalizeModerationStatus(
-            body.moderationStatus ?? existing.moderationStatus,
-            "approved"
-          )
-        : "pending";
-
-      db.courses[idx] = {
+      const proposedCourseData: DbCourse = {
         ...existing,
         title: body.title ? String(body.title).trim() : existing.title,
         slug: cleanSlug || existing.slug,
@@ -3573,6 +3861,9 @@ export async function dispatchLocalApiRequest<T>(
                 Math.max(0, Number(body.instructorDiscountPercent) || 0)
               )
             : existing.instructorDiscountPercent,
+        instructorEmail:
+          existing.instructorEmail ??
+          (!isSuperAdmin ? actor.email.toLowerCase().trim() : null),
         level: body.level || existing.level,
         duration: body.duration ? String(body.duration).trim() : existing.duration,
         prerequisites:
@@ -3586,6 +3877,61 @@ export async function dispatchLocalApiRequest<T>(
           ? String(body.instructorTitle).trim()
           : existing.instructorTitle,
         categoryId: body.categoryId || existing.categoryId,
+        chapters: nextChapters,
+        updatedAt: now,
+      };
+
+      // Confirmed UX rule: When an instructor edits an ALREADY-PUBLISHED course,
+      // keep the published version live while queueing the edits as a pending submission until Admin approves.
+      if (!isSuperAdmin && isCoursePubliclyVisible(existing)) {
+        const submissionType: SubmissionType = chaptersChanged
+          ? "lesson_upload"
+          : "course_edit";
+        const submission: ContentSubmissionItem = {
+          id: createId("sub"),
+          type: submissionType,
+          courseId: existing.id,
+          courseTitle: proposedCourseData.title,
+          instructorId: actor.id,
+          instructorName: actor.name,
+          instructorEmail: actor.email,
+          summary:
+            submissionType === "lesson_upload"
+              ? `درخواست بروزرسانی سرفصل/ویدیو دوره منتشرشده (${nextChapters.length} فصل، ${nextLessonCount} جلسه)`
+              : `درخواست ویرایش دوره منتشرشده: ${proposedCourseData.title}`,
+          status: "pending",
+          rejectionReason: null,
+          payload: {
+            price: proposedCourseData.price,
+            discountPrice: proposedCourseData.discountPrice,
+            chaptersCount: nextChapters.length,
+            lessonsCount: nextLessonCount,
+            proposedCourse: proposedCourseData,
+          },
+          createdAt: now,
+          reviewedAt: null,
+        };
+        db.contentSubmissions.unshift(submission);
+        await upsertSupabaseSubmission(submission);
+        writeLocalDb(db, storage);
+        dispatchRealtimeUpdate("content_submissions", "INSERT");
+        return {
+          course: serializeCourseSummary(existing, db),
+          submission,
+          pendingApproval: true,
+          queuedEditOnPublished: true,
+        } as T;
+      }
+
+      const nextModerationStatus: ModerationStatus = isSuperAdmin
+        ? normalizeModerationStatus(
+            body.approvalStatus ?? body.moderationStatus ?? existing.moderationStatus,
+            "approved"
+          )
+        : "pending";
+
+      db.courses[idx] = {
+        ...proposedCourseData,
         isPublished: isSuperAdmin
           ? body.isPublished !== undefined
             ? Boolean(body.isPublished)
@@ -3602,8 +3948,6 @@ export async function dispatchLocalApiRequest<T>(
             ? body.rejectionReason
             : existing.rejectionReason ?? null
           : null,
-        chapters: nextChapters,
-        updatedAt: now,
       };
 
       await upsertSupabaseCourse(toSupabaseCourseRow(db.courses[idx]));
@@ -3653,19 +3997,56 @@ export async function dispatchLocalApiRequest<T>(
     }
 
     if (method === "DELETE") {
-      if (!isSuperAdmin) {
-        const target = db.courses.find((c) => c.id === id);
-        if (target && target.instructorId !== actor.id) {
-          throw new LocalApiError("حذف دوره سایر مدرسان مجاز نیست.", 403);
-        }
+      const target = db.courses.find((c) => c.id === id);
+      if (
+        !isSuperAdmin &&
+        (!target ||
+          !isCourseOwnedByInstructor(target, {
+            id: actor.id,
+            email: actor.email,
+            role: actor.role,
+            instructorProfileId,
+          }))
+      ) {
+        throw new LocalApiError(
+          "حذف دوره سایر مدرسان یا دوره‌های پلتفرم مجاز نیست.",
+          403
+        );
       }
       await deleteSupabaseCourse(id);
+      recordDeletedCourseId(id, storage);
       db.courses = db.courses.filter((c) => c.id !== id);
       db.enrollments = db.enrollments.filter((e) => e.courseId !== id);
       db.reviews = db.reviews.filter((r) => r.courseId !== id);
+      db.contentSubmissions = db.contentSubmissions.filter(
+        (s) => s.courseId !== id
+      );
+      const cachedSession = readCachedSessionUser(storage);
+      if (cachedSession && cachedSession.enrolledCourseIds.includes(id)) {
+        writeCachedSessionUser(
+          storage,
+          {
+            id: cachedSession.id,
+            name: cachedSession.name,
+            email: cachedSession.email,
+            role: cachedSession.role,
+            phone: null,
+            bio: null,
+            createdAt: cachedSession.createdAt,
+          },
+          cachedSession.enrolledCourseIds.filter((cid) => cid !== id)
+        );
+      }
       writeLocalDb(db, storage);
-      dispatchRealtimeUpdate("courses", "DELETE");
-      return { ok: true } as T;
+      await pruneDeletedCourseFromLocalLearningPaths({
+        id,
+        slug: target?.slug ?? null,
+      });
+      dispatchRealtimeUpdate("courses", "DELETE", {
+        oldRecord: { id, slug: target?.slug ?? null },
+      });
+      dispatchRealtimeUpdate("content_submissions", "DELETE");
+      return { ok: true, deletedId: id, deletedSlug: target?.slug ?? null } as T;
     }
   }
 
@@ -4274,14 +4655,72 @@ export async function dispatchLocalApiRequest<T>(
     const courseIdx = db.courses.findIndex((c) => c.id === targetCourseId);
     let updatedCourse: CourseSummary | null = null;
     if (courseIdx !== -1) {
-      db.courses[courseIdx] = {
-        ...db.courses[courseIdx],
-        moderationStatus: nextStatus,
-        rejectionReason,
-        isPublished: nextStatus === "approved",
-        updatedAt: now,
-      };
-      await upsertSupabaseCourse(toSupabaseCourseRow(db.courses[courseIdx]));
+      const proposed =
+        nextStatus === "approved" &&
+        updatedSubmission?.payload &&
+        typeof updatedSubmission.payload === "object" &&
+        "proposedCourse" in updatedSubmission.payload &&
+        updatedSubmission.payload.proposedCourse &&
+        typeof updatedSubmission.payload.proposedCourse === "object"
+          ? (updatedSubmission.payload.proposedCourse as Partial<DbCourse>)
+          : null;
+
+      // If rejecting a queued edit on an already-published course, keep the published course live
+      const isRejectingQueuedEditOnPublished =
+        nextStatus === "rejected" &&
+        Boolean(
+          updatedSubmission?.payload &&
+            typeof updatedSubmission.payload === "object" &&
+            "proposedCourse" in updatedSubmission.payload
+        ) &&
+        isCoursePubliclyVisible(db.courses[courseIdx]);
+
+      if (!isRejectingQueuedEditOnPublished) {
+        db.courses[courseIdx] = {
+          ...db.courses[courseIdx],
+          ...(proposed
+            ? {
+                title: proposed.title ?? db.courses[courseIdx].title,
+                slug: proposed.slug ?? db.courses[courseIdx].slug,
+                shortDesc:
+                  proposed.shortDesc ?? db.courses[courseIdx].shortDesc,
+                description:
+                  proposed.description ?? db.courses[courseIdx].description,
+                thumbnail:
+                  proposed.thumbnail ?? db.courses[courseIdx].thumbnail,
+                previewVideoUrl:
+                  proposed.previewVideoUrl ??
+                  db.courses[courseIdx].previewVideoUrl,
+                price: proposed.price ?? db.courses[courseIdx].price,
+                discountPrice:
+                  proposed.discountPrice !== undefined
+                    ? proposed.discountPrice
+                    : db.courses[courseIdx].discountPrice,
+                level: proposed.level ?? db.courses[courseIdx].level,
+                duration: proposed.duration ?? db.courses[courseIdx].duration,
+                prerequisites:
+                  proposed.prerequisites ??
+                  db.courses[courseIdx].prerequisites,
+                instructorName:
+                  proposed.instructorName ??
+                  db.courses[courseIdx].instructorName,
+                instructorTitle:
+                  proposed.instructorTitle ??
+                  db.courses[courseIdx].instructorTitle,
+                categoryId:
+                  proposed.categoryId ?? db.courses[courseIdx].categoryId,
+                chapters: Array.isArray(proposed.chapters)
+                  ? proposed.chapters
+                  : db.courses[courseIdx].chapters,
+              }
+            : {}),
+          moderationStatus: nextStatus,
+          rejectionReason,
+          isPublished: nextStatus === "approved",
+          updatedAt: now,
+        };
+        await upsertSupabaseCourse(toSupabaseCourseRow(db.courses[courseIdx]));
+      }
       updatedCourse = serializeCourseSummary(db.courses[courseIdx], db);
 
       // Also sync any other pending submissions for the same course
@@ -4483,34 +4922,116 @@ export async function dispatchLocalApiRequest<T>(
   }
 
   const adminUserStatusMatch = pathname.match(
-    /^\/api\/admin\/users\/([^/]+)\/status$/
+    /^\/api\/admin\/users\/([^/]+)\/(status|ban)$/
   );
   if (method === "PATCH" && adminUserStatusMatch) {
     requireAdminUser(db, storage, headers);
     const id = decodeURIComponent(adminUserStatusMatch[1]);
-    const idx = db.users.findIndex((u) => u.id === id);
-    if (idx === -1) throw new LocalApiError("کاربر یافت نشد.", 404);
-    db.users[idx].isActive = Boolean(body?.isActive);
+    const nextBanned =
+      body?.isBanned !== undefined
+        ? Boolean(body.isBanned)
+        : body?.isActive !== undefined
+          ? !Boolean(body.isActive)
+          : true;
+    const nextActive = !nextBanned;
+
+    const sbUserRes = await fetchSupabaseUserById(id);
+    const localIdx = db.users.findIndex(
+      (u) =>
+        u.id === id ||
+        (sbUserRes.ok &&
+          sbUserRes.data?.email &&
+          u.email.toLowerCase() === sbUserRes.data.email.toLowerCase())
+    );
+    const targetEmail = String(
+      (sbUserRes.ok && sbUserRes.data?.email) ||
+        (localIdx !== -1 ? db.users[localIdx].email : body?.email || "")
+    )
+      .toLowerCase()
+      .trim();
+    const targetRole =
+      (sbUserRes.ok && sbUserRes.data
+        ? normalizeRole(sbUserRes.data.role)
+        : localIdx !== -1
+          ? db.users[localIdx].role
+          : "STUDENT") as UserRole;
+
+    if (!sbUserRes.ok && localIdx === -1 && !targetEmail) {
+      throw new LocalApiError("کاربر یافت نشد.", 404);
+    }
+    if (isAdminIdentity({ email: targetEmail, role: targetRole })) {
+      throw new LocalApiError("مسدودسازی حساب مدیر سیستم مجاز نیست.", 403);
+    }
+
+    const sbById = await updateSupabaseUserById(id, {
+      is_banned: nextBanned,
+      is_active: nextActive,
+    });
+    if (!sbById.ok && targetEmail) {
+      await updateSupabaseUserByEmail(targetEmail, {
+        is_banned: nextBanned,
+        is_active: nextActive,
+      });
+    }
+
+    let returnedUser: PublicUser;
+    if (localIdx !== -1) {
+      db.users[localIdx].isBanned = nextBanned;
+      db.users[localIdx].isActive = nextActive;
+      returnedUser = toPublicUser(db.users[localIdx]);
+    } else if (sbUserRes.ok && sbUserRes.data) {
+      returnedUser = mapSupabaseUserToPublicUser({
+        ...sbUserRes.data,
+        is_banned: nextBanned,
+        is_active: nextActive,
+      });
+    } else {
+      returnedUser = {
+        id,
+        name: "کاربر",
+        email: targetEmail,
+        role: targetRole,
+        phone: null,
+        bio: null,
+        isActive: nextActive,
+        isBanned: nextBanned,
+        createdAt: new Date().toISOString(),
+      };
+    }
+
     writeLocalDb(db, storage);
-    return { user: toPublicUser(db.users[idx]) } as T;
+    dispatchRealtimeUpdate("users", "UPDATE", {
+      newRecord: {
+        id: returnedUser.id,
+        email: returnedUser.email,
+        role: returnedUser.role,
+        is_banned: nextBanned,
+        is_active: nextActive,
+      },
+    });
+    return { user: returnedUser } as T;
   }
 
   if (method === "POST" && pathname === "/api/uploads") {
     requireUser(db, storage, headers);
-    let url = "/src/assets/images/course_nextjs_fullstack_1794952831549.jpg";
     if (typeof FormData !== "undefined" && options.body instanceof FormData) {
       const file = options.body.get("file");
-      if (file && typeof FileReader !== "undefined" && file instanceof Blob) {
-        url = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () =>
-            resolve(typeof reader.result === "string" ? reader.result : url);
-          reader.onerror = () => resolve(url);
-          reader.readAsDataURL(file);
-        });
+      const folder = String(options.body.get("folder") || "lessons");
+      if (file && file instanceof Blob) {
+        try {
+          const uploaded = await uploadCourseAssetToSupabase(file, { folder });
+          return { url: uploaded.url, path: uploaded.path } as T;
+        } catch (err) {
+          throw new LocalApiError(
+            err instanceof Error
+              ? err.message
+              : "خطا در آپلود فایل به فضای ابری Supabase.",
+            502
+          );
+        }
       }
     }
-    return { url } as T;
+    throw new LocalApiError("فایل معتبری برای آپلود انتخاب نشده است.", 400);
   }
 
   // --- PLATFORM SETTINGS ---

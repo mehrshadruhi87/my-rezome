@@ -27,6 +27,7 @@ export interface PublicUser {
   isEmailVerified?: boolean;
   isPhoneVerified?: boolean;
   isActive?: boolean;
+  isBanned?: boolean;
   instructorStatus?: InstructorStatus | null;
   createdAt: string;
 }
@@ -96,6 +97,7 @@ export interface CourseSummary {
   level: CourseLevel;
   duration: string;
   instructorId?: string | null;
+  instructorEmail?: string | null;
   instructorName: string;
   instructorTitle: string;
   studentsCount: number;
@@ -104,6 +106,7 @@ export interface CourseSummary {
   isPublished: boolean;
   isFeatured: boolean;
   moderationStatus?: ModerationStatus;
+  approvalStatus?: ModerationStatus;
   rejectionReason?: string | null;
   categoryId: string;
   category: {
@@ -221,11 +224,12 @@ export interface AppliedCoupon {
 }
 
 export type ThemePaletteId =
-  | "indigo_slate"
+  | "galaxy_blue"
   | "emerald_obsidian"
   | "cyan_ocean"
   | "amber_carbon"
-  | "rose_midnight";
+  | "rose_midnight"
+  | "indigo_slate";
 
 export type SiteFontId =
   | "vazirmatn"

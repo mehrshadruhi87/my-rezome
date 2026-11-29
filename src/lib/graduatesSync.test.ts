@@ -162,7 +162,7 @@ test("stale concurrent writeLocalDb snapshots cannot clobber newly saved admin p
 
   // Simulate an in-flight GET request that read DB before admin changed settings
   const staleSnapshot = readLocalDb(memoryStorage);
-  assert.equal(staleSnapshot.settings.defaultPalette, "indigo_slate");
+  assert.equal(staleSnapshot.settings.defaultPalette, "galaxy_blue");
 
   const adminUser: PublicUser = {
     id: "admin-race-1",

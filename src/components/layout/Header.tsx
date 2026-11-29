@@ -114,9 +114,9 @@ export function Header() {
             : "border-b border-transparent bg-transparent shadow-none"
         }`}
       >
-        <div className="flex w-full items-center justify-between gap-2 sm:gap-4 px-4 py-2.5 sm:px-8 sm:py-3 lg:px-10">
-          {/* Zone 1 & 2: Hamburger Drawer Trigger + Brand + Concise Nav */}
-          <div className="flex items-center gap-2 sm:gap-3 lg:gap-4 shrink-0 min-w-0">
+        <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-2 sm:gap-3 lg:gap-4 px-4 sm:px-6 lg:px-8 whitespace-nowrap">
+          {/* Zone 1 & 2: Hamburger Drawer Trigger + Brand + Desktop Nav */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
             <button
               type="button"
               onClick={() => setDrawerOpen((prev) => !prev)}
@@ -125,7 +125,7 @@ export function Header() {
               }
               aria-expanded={drawerOpen}
               data-testid="hamburger-settings-trigger"
-              className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl border border-slate-300/80 dark:border-white/10 bg-white/70 dark:bg-slate-900/75 backdrop-blur-md text-slate-800 dark:text-slate-200 hover:border-[var(--accent-500)]/60 hover:text-[var(--accent-600)] dark:hover:text-[var(--accent-400)] transition-colors shrink-0"
+              className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl border border-slate-300/80 dark:border-white/10 bg-white/70 dark:bg-slate-900/75 backdrop-blur-md text-slate-800 dark:text-slate-200 hover:border-[var(--accent-500)]/60 hover:text-[var(--accent-600)] dark:hover:text-[var(--accent-400)] transition-colors whitespace-nowrap shrink-0"
             >
               {drawerOpen ? (
                 <X className="h-5 w-5" />
@@ -136,12 +136,12 @@ export function Header() {
 
             <Link
               href="/"
-              className="flex items-center gap-2 sm:gap-2.5 whitespace-nowrap shrink-0"
+              className="flex items-center gap-1.5 sm:gap-2.5 whitespace-nowrap shrink-0"
             >
-              <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[var(--accent-500)] to-[var(--accent-700)] text-white shadow-md shadow-[var(--accent-500)]/30">
+              <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[var(--accent-500)] to-[var(--accent-700)] text-white shadow-md shadow-[var(--accent-500)]/30 shrink-0">
                 <Code2 className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
-              <span className="text-base sm:text-lg font-black tracking-tight text-slate-900 dark:text-white">
+              <span className="text-sm sm:text-lg font-black tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
                 {brandPrimary}
                 <span className="text-[var(--accent-600)] dark:text-[var(--accent-400)]">
                   {brandAccent}
@@ -151,7 +151,7 @@ export function Header() {
 
             <nav
               aria-label={language === "en" ? "Main Navigation" : "منوی اصلی"}
-              className="hidden xl:flex items-center gap-4 text-sm font-medium text-slate-700 dark:text-slate-300"
+              className="hidden xl:flex items-center gap-3 2xl:gap-4 text-[13px] 2xl:text-sm font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap shrink-0"
             >
               <div
                 className="relative"
@@ -250,7 +250,12 @@ export function Header() {
               </Link>
               {(user?.role === "ADMIN" || user?.role === "INSTRUCTOR") && (
                 <Link
-                  href="/admin"
+                  href={user.role === "ADMIN" ? "/admin" : "/instructor"}
+                  data-testid={
+                    user.role === "ADMIN"
+                      ? "header-admin-link"
+                      : "header-instructor-link"
+                  }
                   className="flex items-center gap-1.5 whitespace-nowrap shrink-0 text-emerald-700 dark:text-emerald-400 hover:text-emerald-600 dark:hover:text-emerald-300 font-bold transition-colors"
                 >
                   <ShieldAlert className="h-4 w-4" />
@@ -262,12 +267,12 @@ export function Header() {
             </nav>
           </div>
 
-          {/* Expandable Live Autocomplete Search Bar */}
+          {/* Expandable Live Autocomplete Search Bar (Desktop xl+ only) */}
           <div
             ref={searchRef}
             data-testid="header-search-wrapper"
-            className={`relative hidden lg:block transition-[width] duration-300 ease-out ${
-              isExpanded ? "w-64 xl:w-80" : "w-44 xl:w-52"
+            className={`relative hidden xl:block shrink-0 min-w-0 transition-[width] duration-300 ease-out ${
+              isExpanded ? "w-56 2xl:w-72" : "w-44 2xl:w-52"
             }`}
           >
             <div className="relative">
@@ -371,15 +376,15 @@ export function Header() {
           </div>
 
           {/* Zone 3: Cart + User Actions (Zero Header Clutter — Language & Theme live in FloatingPreferencesPill) */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0">
             <Link
               href="/cart"
               data-testid="header-cart-link"
               aria-label={t.nav.cart}
-              className="btn-3d-secondary relative flex h-9 sm:h-10 items-center gap-1.5 sm:gap-2 rounded-xl border border-slate-300/80 dark:border-white/10 bg-white/75 dark:bg-slate-900/75 backdrop-blur-md px-2.5 sm:px-3.5 text-slate-800 dark:text-slate-200 hover:border-[var(--accent-500)]/60 transition-colors whitespace-nowrap shrink-0"
+              className="btn-3d-secondary relative flex h-9 sm:h-10 items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-slate-300/80 dark:border-white/10 bg-white/75 dark:bg-slate-900/75 backdrop-blur-md px-2.5 sm:px-3.5 text-slate-800 dark:text-slate-200 hover:border-[var(--accent-500)]/60 transition-colors whitespace-nowrap shrink-0"
             >
-              <ShoppingBag className="h-4 w-4 text-[var(--accent-600)] dark:text-[var(--accent-400)]" />
-              <span className="hidden sm:inline text-xs font-semibold">
+              <ShoppingBag className="h-4 w-4 text-[var(--accent-600)] dark:text-[var(--accent-400)] shrink-0" />
+              <span className="hidden xl:inline text-xs font-semibold whitespace-nowrap">
                 {t.nav.cart}
               </span>
               {cart.length > 0 && (
@@ -390,14 +395,14 @@ export function Header() {
             </Link>
 
             {user ? (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
                 <Link
                   href="/dashboard"
                   aria-label={t.nav.dashboardAria}
                   className="btn-3d flex h-9 sm:h-10 items-center gap-1.5 sm:gap-2 rounded-xl px-2.5 sm:px-3.5 text-xs font-bold text-white whitespace-nowrap shrink-0"
                 >
-                  <User className="h-4 w-4" />
-                  <span className="hidden sm:inline max-w-[110px] truncate">
+                  <User className="h-4 w-4 shrink-0" />
+                  <span className="max-w-[90px] truncate">
                     {user.name}
                   </span>
                 </Link>
@@ -413,11 +418,15 @@ export function Header() {
             ) : (
               <Link
                 href="/auth/login"
-                className="btn-3d flex h-9 sm:h-10 items-center gap-1.5 sm:gap-2 rounded-xl px-2.5 sm:px-4 text-xs font-bold text-white whitespace-nowrap shrink-0"
+                className="btn-3d flex h-9 sm:h-10 items-center gap-1.5 sm:gap-2 rounded-xl px-2.5 sm:px-3.5 text-xs font-bold text-white whitespace-nowrap shrink-0"
               >
-                <User className="h-4 w-4" />
-                <span className="sm:hidden">{t.nav.login}</span>
-                <span className="hidden sm:inline">{t.nav.loginRegister}</span>
+                <User className="h-4 w-4 shrink-0" />
+                <span className="max-w-[90px] truncate xl:hidden">
+                  {t.nav.login}
+                </span>
+                <span className="hidden xl:inline whitespace-nowrap">
+                  {t.nav.loginRegister}
+                </span>
               </Link>
             )}
           </div>

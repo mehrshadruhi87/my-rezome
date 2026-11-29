@@ -325,7 +325,7 @@ export const TRANSLATIONS = {
       headlineFirst: "Specialized Programming & AI",
       headlineSecond: "From Zero to Job-Ready Career",
       subtitle:
-        "Master modern software engineering and AI at CodeAcademy through real-world production projects, an interactive live code lab, and direct industry mentorship.",
+        "At CodeAcademy, learn modern programming and AI engineering from scratch to employment with real-world projects, live code labs, and direct mentorship from industry experts.",
       masteryLabel: "Hands-on Mastery in:",
       phrases: [
         "AI Engineering & Production LLMs",

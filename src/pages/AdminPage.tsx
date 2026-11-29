@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "../router";
 import { useAuth } from "../context/AuthContext";
 import { apiRequest } from "../lib/api";
+import { uploadCourseAssetToSupabase } from "../lib/supabaseStorage";
 import { syncSupabaseAuthSessionToLocalStore } from "../lib/localBackend";
 import { AuthLoadingGate } from "../components/auth/AuthLoadingGate";
 import {
@@ -17,6 +18,7 @@ import {
 } from "../data/courseAssets";
 import type {
   ChapterItem,
+  ContentSubmissionItem,
   CourseLevel,
   CourseSummary,
   DiscountCodeItem,
@@ -27,6 +29,8 @@ import type {
 } from "../types";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
+  Ban,
   Bell,
   BookOpen,
   CheckCircle2,
@@ -46,10 +50,12 @@ import {
   Receipt,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   Tag,
   Trash2,
   Trophy,
   Upload,
+  UserCheck,
   Users,
   X,
   XCircle,
@@ -74,6 +80,11 @@ import {
   dispatchRealtimeUpdate,
   type RealtimeSyncEventDetail,
 } from "../lib/realtimeSync";
+import {
+  filterInstructorCourses,
+  isAdminIdentity,
+  isUserBannedRecord,
+} from "../lib/accessControl";
 
 type AdminTab =
   | "overview"
@@ -158,12 +169,27 @@ export function AdminPage() {
   const [coupons, setCoupons] = useState<DiscountCodeItem[]>([]);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [pendingModerationCount, setPendingModerationCount] = useState(0);
+  const [pendingSubmissions, setPendingSubmissions] = useState<
+    ContentSubmissionItem[]
+  >([]);
 
   // Course Editor Modal
   const [courseModalOpen, setCourseModalOpen] = useState(false);
   const [savingCourse, setSavingCourse] = useState(false);
   const [uploadingThumbnail, setUploadingThumbnail] = useState(false);
   const [courseForm, setCourseForm] = useState<CourseFormState | null>(null);
+
+  // Course Delete Confirmation Modal
+  const [courseToDelete, setCourseToDelete] = useState<CourseSummary | null>(
+    null
+  );
+  const [deletingCourse, setDeletingCourse] = useState(false);
+  const [approvingCourseId, setApprovingCourseId] = useState<string | null>(
+    null
+  );
+  const [togglingBanUserId, setTogglingBanUserId] = useState<string | null>(
+    null
+  );
 
   // Coupon Form
   const [couponCode, setCouponCode] = useState("");
@@ -202,9 +228,10 @@ export function AdminPage() {
           apiRequest<{ reviews: ReviewItem[] }>("/api/admin/reviews?limit=50"),
           apiRequest<{ coupons: DiscountCodeItem[] }>("/api/admin/coupons"),
           apiRequest<{ users: AdminUserRow[] }>("/api/admin/users?limit=100"),
-          apiRequest<{ counts: { totalPending: number } }>(
-            "/api/admin/moderation"
-          ),
+          apiRequest<{
+            submissions?: ContentSubmissionItem[];
+            counts: { totalPending: number };
+          }>("/api/admin/moderation"),
         ]);
 
         const [
@@ -241,12 +268,17 @@ export function AdminPage() {
           setPendingModerationCount(
             moderationRes.value.counts?.totalPending || 0
           );
+          setPendingSubmissions(
+            (moderationRes.value.submissions || []).filter(
+              (s) => s.status === "pending"
+            )
+          );
         }
       } else if (isApprovedInstructor) {
         const coursesRes = await apiRequest<{ courses: CourseSummary[] }>(
-          "/api/courses?includeUnpublished=true&limit=100"
+          "/api/courses?includeUnpublished=true&scope=instructor&limit=100"
         );
-        setCourses(coursesRes.courses);
+        setCourses(filterInstructorCourses(coursesRes.courses, user));
       }
     } catch (err) {
       // Never clear the active Supabase Auth session on secondary API 401/404 errors
@@ -523,13 +555,61 @@ export function AdminPage() {
     }
   };
 
-  const handleDeleteCourse = async (id: string) => {
+  const handleConfirmDeleteCourse = async () => {
+    if (!courseToDelete) return;
+    const target = courseToDelete;
+    setDeletingCourse(true);
     try {
-      await apiRequest(`/api/admin/courses/${id}`, { method: "DELETE" });
-      toast.success("دوره حذف شد.");
+      await apiRequest(`/api/admin/courses/${target.id}`, { method: "DELETE" });
+      setCourses((prev) => prev.filter((c) => c.id !== target.id));
+      setCourseToDelete(null);
+      toast.success(`دوره «${target.title}» به‌صورت دائمی حذف شد.`);
       await Promise.all([loadAdminData(), refreshBootstrap()]);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "خطا در حذف دوره");
+    } finally {
+      setDeletingCourse(false);
+    }
+  };
+
+  const handleApproveCourseDirectly = async (course: CourseSummary) => {
+    setApprovingCourseId(course.id);
+    try {
+      const matchingSub = pendingSubmissions.find(
+        (s) =>
+          s.status === "pending" &&
+          (s.courseId === course.id ||
+            (s.payload as Record<string, unknown> | undefined)?.courseId ===
+              course.id)
+      );
+      if (matchingSub) {
+        await apiRequest(`/api/admin/moderation/${matchingSub.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: "approved" }),
+        });
+      } else {
+        const detailRes = await apiRequest<{ course: any }>(
+          `/api/admin/courses/${course.id}`
+        );
+        await apiRequest(`/api/admin/courses/${course.id}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            ...detailRes.course,
+            categoryId: detailRes.course.categoryId || course.category.id,
+            isPublished: true,
+            moderationStatus: "approved",
+            approvalStatus: "approved",
+          }),
+        });
+      }
+      toast.success(`دوره «${course.title}» تایید و به‌صورت زنده منتشر شد.`);
+      await Promise.all([loadAdminData(), refreshBootstrap()]);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "خطا در تایید و انتشار دوره"
+      );
+    } finally {
+      setApprovingCourseId(null);
     }
   };
 
@@ -593,18 +673,38 @@ export function AdminPage() {
     }
   };
 
-  const handleToggleUserStatus = async (userId: string, isActive: boolean) => {
+  const handleToggleUserBan = async (
+    targetUser: AdminUserRow,
+    nextBanned: boolean
+  ) => {
+    setTogglingBanUserId(targetUser.id);
     try {
-      await apiRequest(`/api/admin/users/${userId}/status`, {
+      await apiRequest(`/api/admin/users/${targetUser.id}/status`, {
         method: "PATCH",
-        body: JSON.stringify({ isActive }),
+        body: JSON.stringify({
+          isBanned: nextBanned,
+          isActive: !nextBanned,
+        }),
       });
-      toast.success(isActive ? "حساب کاربر فعال شد." : "حساب کاربر مسدود شد.");
+      setUsers((prev) =>
+        prev.map((row) =>
+          row.id === targetUser.id
+            ? { ...row, isBanned: nextBanned, isActive: !nextBanned }
+            : row
+        )
+      );
+      toast.success(
+        nextBanned
+          ? `کاربر «${targetUser.name}» مسدود شد و دسترسی او بلافاصله قطع گردید.`
+          : `مسدودیت کاربر «${targetUser.name}» رفع شد.`
+      );
       await loadAdminData();
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "خطا در تغییر وضعیت کاربر"
       );
+    } finally {
+      setTogglingBanUserId(null);
     }
   };
 
@@ -664,15 +764,11 @@ export function AdminPage() {
     if (!courseForm) return;
     setUploadingThumbnail(true);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("folder", "courses");
-      const res = await apiRequest<{ url: string }>("/api/uploads", {
-        method: "POST",
-        body: formData,
+      const { url } = await uploadCourseAssetToSupabase(file, {
+        folder: "thumbnails",
       });
-      setCourseForm({ ...courseForm, thumbnail: res.url });
-      toast.success("تصویر کاور با موفقیت آپلود شد.");
+      setCourseForm({ ...courseForm, thumbnail: url });
+      toast.success("تصویر کاور با موفقیت در فضای ابری آپلود شد.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "خطا در آپلود تصویر");
     } finally {
@@ -1000,9 +1096,22 @@ export function AdminPage() {
                     const share = c.instructorSharePercent ?? 70;
                     const shareDisc = c.instructorDiscountPercent ?? 0;
                     const effectiveShare = Math.max(0, share - shareDisc);
+                    const pendingSub = pendingSubmissions.find(
+                      (s) =>
+                        s.status === "pending" &&
+                        (s.courseId === c.id ||
+                          (s.payload as Record<string, unknown> | undefined)
+                            ?.courseId === c.id)
+                    );
+                    const isCoursePending =
+                      c.approvalStatus === "pending" ||
+                      c.moderationStatus === "pending";
+                    const needsApproval = isCoursePending || Boolean(pendingSub);
+
                     return (
                       <tr
                         key={c.id}
+                        data-testid={`admin-course-row-${c.id}`}
                         className="hover:bg-[#DFE7F2]/60 dark:hover:bg-slate-800/30"
                       >
                         <td className="px-4 py-3.5 max-w-xs">
@@ -1054,7 +1163,7 @@ export function AdminPage() {
                         </td>
                         <td className="px-4 py-3.5">
                           <div className="space-y-1">
-                            {c.moderationStatus === "pending" ? (
+                            {isCoursePending ? (
                               <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
                                 <Clock className="h-3 w-3" />
                                 در انتظار تأیید مدیر
@@ -1074,6 +1183,12 @@ export function AdminPage() {
                                 پیش‌نویس
                               </span>
                             )}
+                            {!isCoursePending && pendingSub && (
+                              <div className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                                <Clock className="h-3 w-3" />
+                                ویرایش در انتظار تأیید
+                              </div>
+                            )}
                             {c.moderationStatus === "rejected" &&
                               c.rejectionReason && (
                                 <div className="max-w-[200px] text-[10px] leading-snug text-rose-600 dark:text-rose-400">
@@ -1083,7 +1198,23 @@ export function AdminPage() {
                           </div>
                         </td>
                         <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {isAdmin && needsApproval && (
+                              <button
+                                type="button"
+                                disabled={approvingCourseId === c.id}
+                                data-testid={`approve-course-${c.id}`}
+                                onClick={() => handleApproveCourseDirectly(c)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white transition-colors disabled:opacity-50 whitespace-nowrap"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                <span>
+                                  {approvingCourseId === c.id
+                                    ? "در حال انتشار..."
+                                    : "تایید و انتشار"}
+                                </span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               aria-label={`ویرایش ${c.title}`}
@@ -1092,22 +1223,28 @@ export function AdminPage() {
                             >
                               <Edit3 className="h-3.5 w-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              aria-label={`کپی ${c.title}`}
-                              onClick={() => handleDuplicateCourse(c.id)}
-                              className="rounded-lg border border-slate-300 dark:border-slate-700 p-1.5 text-slate-700 dark:text-slate-300 hover:border-emerald-500 hover:text-emerald-600"
-                            >
-                              <Copy className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`حذف ${c.title}`}
-                              onClick={() => handleDeleteCourse(c.id)}
-                              className="rounded-lg border border-slate-300 dark:border-slate-700 p-1.5 text-slate-700 dark:text-slate-300 hover:border-rose-500 hover:text-rose-500"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                aria-label={`کپی ${c.title}`}
+                                onClick={() => handleDuplicateCourse(c.id)}
+                                className="rounded-lg border border-slate-300 dark:border-slate-700 p-1.5 text-slate-700 dark:text-slate-300 hover:border-emerald-500 hover:text-emerald-600"
+                              >
+                                <Copy className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                aria-label={`حذف دوره ${c.title}`}
+                                data-testid={`delete-course-${c.id}`}
+                                onClick={() => setCourseToDelete(c)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white transition-colors whitespace-nowrap"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>حذف دوره</span>
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1484,85 +1621,152 @@ export function AdminPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-300/70 dark:divide-slate-800/70 tabular-nums">
-                  {users.map((u) => (
-                    <tr key={u.id}>
-                      <td className="px-4 py-3.5 font-bold text-slate-900 dark:text-white">
-                        {u.name}
-                      </td>
-                      <td className="px-4 py-3.5 font-mono text-slate-600 dark:text-slate-400">
-                        <div>{u.email || "—"}</div>
-                        {u.phone && (
-                          <div className="text-[10px]">{u.phone}</div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <select
-                          aria-label={`نقش کاربر ${u.name}`}
-                          value={u.role}
-                          onChange={(e) =>
-                            handleToggleRole(
-                              u.id,
-                              e.target.value as
-                                | "ADMIN"
-                                | "INSTRUCTOR"
-                                | "STUDENT"
-                            )
-                          }
-                          className="rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F1F5F9] dark:bg-slate-950 px-2.5 py-1 text-xs text-slate-900 dark:text-white"
-                        >
-                          <option value="STUDENT">دانشجو</option>
-                          <option value="INSTRUCTOR">مدرس</option>
-                          <option value="ADMIN">مدیر سیستم</option>
-                        </select>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleToggleUserStatus(u.id, u.isActive === false)
-                          }
-                          className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
-                            u.isActive !== false
-                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
-                              : "bg-rose-500/15 text-rose-700 dark:text-rose-400"
-                          }`}
-                        >
-                          {u.isActive !== false ? "فعال" : "مسدود"}
-                        </button>
-                      </td>
-                      <td className="px-4 py-3.5 text-emerald-700 dark:text-emerald-400 font-bold">
-                        {toPersianDigits(u.enrolledCourseIds.length)} دوره
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="flex items-center gap-2">
+                  {users.map((u) => {
+                    const isRowAdmin =
+                      isAdminIdentity({ email: u.email, role: u.role }) ||
+                      u.id === user.id;
+                    const isBanned = isUserBannedRecord(u);
+                    return (
+                      <tr
+                        key={u.id}
+                        data-testid={`admin-user-row-${u.id}`}
+                        className={
+                          isBanned
+                            ? "bg-rose-500/5 dark:bg-rose-950/20"
+                            : "hover:bg-[#DFE7F2]/60 dark:hover:bg-slate-800/30"
+                        }
+                      >
+                        <td className="px-4 py-3.5 font-bold text-slate-900 dark:text-white">
+                          <div className="flex items-center gap-2">
+                            <span>{u.name}</span>
+                            {isBanned && (
+                              <span
+                                data-testid={`user-banned-badge-${u.id}`}
+                                className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[10px] font-black text-rose-700 dark:text-rose-300"
+                              >
+                                <Ban className="h-3 w-3" />
+                                مسدود شده
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 font-mono text-slate-600 dark:text-slate-400">
+                          <div>{u.email || "—"}</div>
+                          {u.phone && (
+                            <div className="text-[10px]">{u.phone}</div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5">
                           <select
-                            aria-label={`انتخاب دوره برای ${u.name}`}
-                            value={grantCourseMap[u.id] || courses[0]?.id || ""}
+                            aria-label={`نقش کاربر ${u.name}`}
+                            disabled={u.id === user.id}
+                            value={u.role}
                             onChange={(e) =>
-                              setGrantCourseMap((prev) => ({
-                                ...prev,
-                                [u.id]: e.target.value,
-                              }))
+                              handleToggleRole(
+                                u.id,
+                                e.target.value as
+                                  | "ADMIN"
+                                  | "INSTRUCTOR"
+                                  | "STUDENT"
+                              )
                             }
-                            className="max-w-[200px] rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F1F5F9] dark:bg-slate-950 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-200"
+                            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F1F5F9] dark:bg-slate-950 px-2.5 py-1 text-xs text-slate-900 dark:text-white disabled:opacity-60"
                           >
-                            {courses.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.title}
-                              </option>
-                            ))}
+                            <option value="STUDENT">دانشجو</option>
+                            <option value="INSTRUCTOR">مدرس</option>
+                            <option value="ADMIN">مدیر سیستم</option>
                           </select>
-                          <button
-                            type="button"
-                            onClick={() => handleGrantEnrollment(u.id)}
-                            className="rounded-lg bg-[var(--accent-600)] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[var(--accent-500)] shrink-0"
-                          >
-                            فعال‌سازی
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              data-testid={`user-status-badge-${u.id}`}
+                              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                                isBanned
+                                  ? "bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/35"
+                                  : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30"
+                              }`}
+                            >
+                              {isBanned ? (
+                                <>
+                                  <Ban className="h-3 w-3" />
+                                  <span>مسدود شده</span>
+                                </>
+                              ) : (
+                                <>
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  <span>فعال</span>
+                                </>
+                              )}
+                            </span>
+                            {isRowAdmin ? (
+                              <span className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200/70 dark:bg-slate-800/70 px-2 py-1 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                <ShieldCheck className="h-3 w-3 text-emerald-500" />
+                                محافظت‌شده
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={togglingBanUserId === u.id}
+                                data-testid={`toggle-ban-${u.id}`}
+                                onClick={() =>
+                                  handleToggleUserBan(u, !isBanned)
+                                }
+                                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors disabled:opacity-50 whitespace-nowrap ${
+                                  isBanned
+                                    ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white"
+                                    : "border-rose-500/45 bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white"
+                                }`}
+                              >
+                                {isBanned ? (
+                                  <>
+                                    <UserCheck className="h-3.5 w-3.5" />
+                                    <span>رفع مسدودیت</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Ban className="h-3.5 w-3.5" />
+                                    <span>مسدودسازی</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 text-emerald-700 dark:text-emerald-400 font-bold">
+                          {toPersianDigits(u.enrolledCourseIds.length)} دوره
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center gap-2">
+                            <select
+                              aria-label={`انتخاب دوره برای ${u.name}`}
+                              value={grantCourseMap[u.id] || courses[0]?.id || ""}
+                              onChange={(e) =>
+                                setGrantCourseMap((prev) => ({
+                                  ...prev,
+                                  [u.id]: e.target.value,
+                                }))
+                              }
+                              className="max-w-[200px] rounded-lg border border-slate-300 dark:border-slate-700 bg-[#F1F5F9] dark:bg-slate-950 px-2 py-1.5 text-xs text-slate-900 dark:text-slate-200"
+                            >
+                              {courses.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.title}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => handleGrantEnrollment(u.id)}
+                              className="rounded-lg bg-[var(--accent-600)] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[var(--accent-500)] shrink-0"
+                            >
+                              فعال‌سازی
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -2217,6 +2421,82 @@ export function AdminPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE COURSE CONFIRMATION MODAL */}
+      {courseToDelete && (
+        <div
+          data-testid="delete-course-confirm-modal"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="تأیید حذف دائمی دوره"
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-rose-500/40 bg-[#F1F5F9] dark:bg-slate-900 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-300 dark:border-slate-800 bg-rose-500/10 px-5 py-4">
+              <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300">
+                <AlertTriangle className="h-5 w-5" />
+                <h2 className="text-sm font-black">تأیید حذف دائمی دوره</h2>
+              </div>
+              <button
+                type="button"
+                aria-label="بستن پنجره حذف دوره"
+                onClick={() => !deletingCourse && setCourseToDelete(null)}
+                className="rounded-lg p-1 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                آیا از حذف دائمی دوره{" "}
+                <strong className="text-slate-900 dark:text-white">
+                  «{courseToDelete.title}»
+                </strong>{" "}
+                اطمینان دارید؟ این عملیات غیرقابل بازگشت است و دوره بلافاصله از
+                پایگاه‌داده Supabase، صفحه اصلی، کاتالوگ دوره‌ها، جستجو و
+                مسیرهای یادگیری حذف خواهد شد.
+              </p>
+              <div
+                data-testid="delete-course-enrolled-count"
+                className="flex items-center justify-between rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs"
+              >
+                <span className="font-bold text-amber-900 dark:text-amber-200">
+                  تعداد دانشجویان ثبت‌نام‌شده در این دوره:
+                </span>
+                <span className="rounded-lg bg-amber-500/20 px-2.5 py-1 font-black text-amber-900 dark:text-amber-200 tabular-nums">
+                  {toPersianDigits(courseToDelete.studentsCount ?? 0)} دانشجو
+                </span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                تمامی ارجاعات باقی‌مانده (دسترسی‌های ثبت‌نام، دیدگاه‌ها، ارسال‌های
+                در انتظار و مسیرهای یادگیری) نیز به‌صورت ایمن پاک‌سازی می‌شوند.
+              </p>
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={deletingCourse}
+                  onClick={() => setCourseToDelete(null)}
+                  className="btn-3d-secondary rounded-xl px-4 py-2.5 text-xs font-bold disabled:opacity-50"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingCourse}
+                  data-testid="confirm-delete-course-btn"
+                  onClick={handleConfirmDeleteCourse}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-5 py-2.5 text-xs font-bold text-white shadow-lg shadow-rose-600/25 hover:bg-rose-500 transition-colors disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>
+                    {deletingCourse ? "در حال حذف..." : "تأیید و حذف دائمی دوره"}
+                  </span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

@@ -104,9 +104,21 @@ export function normalizeModerationStatus(
 export function isCoursePubliclyVisible(course: {
   isPublished?: boolean;
   moderationStatus?: ModerationStatus | string | null;
+  approvalStatus?: ModerationStatus | string | null;
 }): boolean {
-  const status = normalizeModerationStatus(course.moderationStatus, "approved");
-  return Boolean(course.isPublished) && status === "approved";
+  const modStatus = normalizeModerationStatus(
+    course.moderationStatus,
+    "approved"
+  );
+  const appStatus = normalizeModerationStatus(
+    course.approvalStatus,
+    modStatus
+  );
+  return (
+    Boolean(course.isPublished) &&
+    modStatus === "approved" &&
+    appStatus === "approved"
+  );
 }
 
 export interface SupabaseCourseRow {
@@ -123,6 +135,7 @@ export interface SupabaseCourseRow {
   instructor_share_percent: number;
   instructor_discount_percent: number;
   instructor_id: string | null;
+  instructor_email?: string | null;
   instructor_name: string;
   instructor_title: string;
   instructor_bio: string;
@@ -135,6 +148,7 @@ export interface SupabaseCourseRow {
   is_published: boolean;
   is_featured: boolean;
   status: ModerationStatus;
+  approval_status?: ModerationStatus;
   rejection_reason: string | null;
   category_id: string;
   chapters: unknown;
@@ -211,10 +225,34 @@ export async function upsertSupabaseCourse(
   const client = getSupabaseClient();
   if (!client) return { ok: false };
   try {
+    const extendedRow: SupabaseCourseRow = {
+      ...row,
+      approval_status: row.approval_status ?? row.status,
+    };
     const { error } = await client
       .from("courses")
-      .upsert(row, { onConflict: "id" });
+      .upsert(extendedRow, { onConflict: "id" });
     if (error) {
+      const msg = String(error.message || "").toLowerCase();
+      const isMissingColumn =
+        error.code === "42703" ||
+        error.code === "PGRST204" ||
+        msg.includes("approval_status") ||
+        msg.includes("instructor_email");
+      if (isMissingColumn) {
+        const fallbackRow = { ...extendedRow };
+        delete fallbackRow.approval_status;
+        delete fallbackRow.instructor_email;
+        const retry = await client
+          .from("courses")
+          .upsert(fallbackRow, { onConflict: "id" });
+        if (!retry.error) {
+          recordSupabaseTableStatus("courses", null);
+          return { ok: true };
+        }
+        recordSupabaseTableStatus("courses", retry.error);
+        return { ok: false, missingTable: isMissingTableError(retry.error) };
+      }
       recordSupabaseTableStatus("courses", error);
       return { ok: false, missingTable: isMissingTableError(error) };
     }

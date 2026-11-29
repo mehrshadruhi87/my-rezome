@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "../router";
 import { useAuth } from "../context/AuthContext";
 import { useUserPreferences } from "../context/UserPreferencesContext";
@@ -27,6 +27,8 @@ import {
   ArrowLeft,
   ArrowRight,
   BrainCircuit,
+  ChevronLeft,
+  ChevronRight,
   CloudCog,
   Clock,
   Globe,
@@ -78,6 +80,19 @@ export function HomePage() {
   const [graduates, setGraduates] = useState<GraduateItem[]>(() =>
     getPublishedGraduates(loadLocalGraduates())
   );
+  const featuredTrackRef = useRef<HTMLDivElement>(null);
+
+  const scrollFeaturedCourses = useCallback((direction: "left" | "right") => {
+    const track = featuredTrackRef.current;
+    if (!track) return;
+    const firstCard = track.firstElementChild as HTMLElement | null;
+    const gap = 24;
+    const step = firstCard
+      ? firstCard.getBoundingClientRect().width + gap
+      : Math.max(280, Math.round(track.clientWidth * 0.85));
+    const delta = direction === "left" ? -step : step;
+    track.scrollBy({ left: delta, behavior: "smooth" });
+  }, []);
 
   const loadFeaturedCourses = useCallback(async () => {
     try {
@@ -115,6 +130,19 @@ export function HomePage() {
   useEffect(() => {
     const onRealtime = (ev: Event) => {
       const detail = (ev as CustomEvent<RealtimeSyncEventDetail>).detail;
+      if (
+        detail?.table === "courses" &&
+        detail.eventType === "DELETE" &&
+        detail.oldRecord
+      ) {
+        const deletedId = String(detail.oldRecord.id ?? "");
+        const deletedSlug = String(detail.oldRecord.slug ?? "");
+        if (deletedId || deletedSlug) {
+          setFeaturedCourses((prev) =>
+            prev.filter((c) => c.id !== deletedId && c.slug !== deletedSlug)
+          );
+        }
+      }
       if (
         !detail ||
         detail.table === "courses" ||
@@ -183,7 +211,7 @@ export function HomePage() {
           </div>
         </nav>
 
-        {/* 2. FEATURED COURSES (Unified Glassmorphic Panel + Scrollable Peek Viewport) */}
+        {/* 2. FEATURED COURSES (Single-Row Horizontal Carousel with Edge Navigation Arrows) */}
         {settings.showFeaturedCoursesSection && (
           <section
             id="featured-courses"
@@ -217,7 +245,7 @@ export function HomePage() {
 
             {loading && featuredCourses.length === 0 ? (
               <div className="grid grid-cols-1 gap-7 sm:grid-cols-2 lg:grid-cols-3">
-                {Array.from({ length: 6 }).map((_, idx) => (
+                {Array.from({ length: 3 }).map((_, idx) => (
                   <div
                     key={idx}
                     className="h-96 rounded-2xl border border-slate-300 dark:border-slate-800 bg-[#E2E8F0] dark:bg-slate-900/50 animate-pulse"
@@ -227,32 +255,57 @@ export function HomePage() {
             ) : (
               <div
                 data-testid="courses-glass-panel"
-                className="relative rounded-3xl border border-slate-300/80 dark:border-white/10 bg-slate-200/55 dark:bg-slate-900/35 p-5 sm:p-7 backdrop-blur-md shadow-[0_8px_32px_rgba(0,0,0,0.28)]"
+                className="relative rounded-3xl border border-slate-300/80 dark:border-white/10 bg-slate-200/55 dark:bg-slate-900/35 px-4 sm:px-6 py-5 sm:py-7 backdrop-blur-md shadow-[0_8px_32px_rgba(0,0,0,0.28)]"
               >
+                {/* Middle-Left Arrow Button (<) */}
+                <button
+                  type="button"
+                  data-testid="courses-carousel-prev-left"
+                  aria-label={
+                    language === "en"
+                      ? "Scroll featured courses left"
+                      : "اسکرول دوره‌ها به چپ"
+                  }
+                  onClick={() => scrollFeaturedCourses("left")}
+                  className="absolute -left-3 sm:-left-4 top-1/2 -translate-y-1/2 z-20 flex w-10 h-10 items-center justify-center rounded-full backdrop-blur-xl bg-slate-900/80 border border-white/20 text-white shadow-lg hover:bg-[var(--accent-600)] hover:border-[var(--accent-400)] active:scale-95 transition-all cursor-pointer"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+
+                {/* Middle-Right Arrow Button (>) */}
+                <button
+                  type="button"
+                  data-testid="courses-carousel-next-right"
+                  aria-label={
+                    language === "en"
+                      ? "Scroll featured courses right"
+                      : "اسکرول دوره‌ها به راست"
+                  }
+                  onClick={() => scrollFeaturedCourses("right")}
+                  className="absolute -right-3 sm:-right-4 top-1/2 -translate-y-1/2 z-20 flex w-10 h-10 items-center justify-center rounded-full backdrop-blur-xl bg-slate-900/80 border border-white/20 text-white shadow-lg hover:bg-[var(--accent-600)] hover:border-[var(--accent-400)] active:scale-95 transition-all cursor-pointer"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+
                 <div
                   data-testid="featured-courses-scroll-viewport"
-                  className="md:max-h-[590px] md:overflow-y-auto md:pr-2 custom-lab-scroll"
+                  className="w-full"
                 >
                   <div
+                    ref={featuredTrackRef}
                     data-testid="featured-courses-track"
-                    className="flex overflow-x-auto snap-x snap-mandatory gap-4 pt-3 pb-5 -mx-3 px-3 no-scrollbar md:mx-0 md:px-1 md:pt-3 md:pb-12 md:grid md:grid-cols-2 lg:grid-cols-3 md:gap-7"
+                    className="flex flex-nowrap overflow-x-auto snap-x snap-mandatory gap-6 pb-4 scroll-smooth no-scrollbar pt-2"
                   >
                     {featuredCourses.map((course) => (
                       <div
                         key={course.id}
-                        className="w-[84vw] max-w-[340px] shrink-0 snap-center md:w-auto md:max-w-none md:shrink"
+                        className="w-[82vw] md:w-[calc(50%-12px)] lg:w-[calc(33.333%-16px)] shrink-0 snap-start"
                       >
                         <CourseCard course={course} />
                       </div>
                     ))}
                   </div>
                 </div>
-                {featuredCourses.length > 3 && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none hidden md:block absolute inset-x-5 sm:inset-x-7 bottom-5 sm:bottom-7 h-10 rounded-b-2xl bg-gradient-to-t from-slate-200/90 via-slate-200/45 dark:from-slate-950/85 dark:via-slate-950/40 to-transparent"
-                  />
-                )}
               </div>
             )}
 

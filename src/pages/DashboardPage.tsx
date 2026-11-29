@@ -364,7 +364,7 @@ export function DashboardPage() {
         </div>
         {(user.role === "ADMIN" || user.role === "INSTRUCTOR") && (
           <Link
-            href="/admin"
+            href={user.role === "ADMIN" ? "/admin" : "/instructor"}
             className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20"
           >
             <ShieldAlert className="h-4 w-4" />

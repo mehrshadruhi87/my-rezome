@@ -1,24 +1,31 @@
 import React, { useEffect, useRef } from "react";
 import { useUserPreferences } from "../../context/UserPreferencesContext";
-import {
-  formatRgba,
-  readDocumentThemePalette,
-  type ThemeCanvasPalette,
-} from "../../utils/themeCanvasPalette";
 
-interface Particle {
+interface ParticleNode {
   x: number;
   y: number;
   vx: number;
   vy: number;
   radius: number;
-  baseAlphaDark: number;
-  baseAlphaLight: number;
+  alpha: number;
+  useSecondary: boolean;
+}
+
+function parseRgbTriplet(raw: string, fallback: [number, number, number]): [number, number, number] {
+  const cleaned = raw.trim().replace(/,/g, " ");
+  const parts = cleaned
+    .split(/\s+/)
+    .map((n) => Number.parseInt(n, 10))
+    .filter((n) => Number.isFinite(n));
+  if (parts.length >= 3) {
+    return [parts[0], parts[1], parts[2]];
+  }
+  return fallback;
 }
 
 export function HeroParticleCanvas() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const { particleSpeed, isReducedMotion } = useUserPreferences();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const { prefs } = useUserPreferences();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -26,202 +33,243 @@ export function HeroParticleCanvas() {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    let animId = 0;
+    let animationFrameId = 0;
     let width = 0;
     let height = 0;
-    const mouse = { x: -9999, y: -9999, active: false };
-    let lastAccentKey = "";
-    let palette: ThemeCanvasPalette = readDocumentThemePalette();
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let particles: ParticleNode[] = [];
 
-    const syncPaletteFromDom = () => {
-      palette = readDocumentThemePalette();
-      if (palette.accentKey !== lastAccentKey) {
-        lastAccentKey = palette.accentKey;
-        canvas.dataset.accentRgb = palette.primaryRgb.join(" ");
-        canvas.dataset.themeMode = palette.isDark ? "dark" : "light";
+    const mouse = {
+      x: -9999,
+      y: -9999,
+      active: false,
+    };
+
+    const readThemeAccents = () => {
+      const style = window.getComputedStyle(document.documentElement);
+      const primary = parseRgbTriplet(
+        style.getPropertyValue("--accent-rgb"),
+        [59, 130, 246]
+      );
+      const secondary = parseRgbTriplet(
+        style.getPropertyValue("--accent-secondary-rgb"),
+        [56, 189, 248]
+      );
+      const isDark = document.documentElement.classList.contains("dark");
+      return { primary, secondary, isDark };
+    };
+
+    const createParticles = (w: number, h: number) => {
+      const area = Math.max(1, w * h);
+      const targetCount = Math.min(64, Math.max(28, Math.floor(area / 22000)));
+      const speedScale =
+        prefs.motionSpeed === "off"
+          ? 0
+          : prefs.motionSpeed === "slow"
+            ? 0.65
+            : prefs.motionSpeed === "fast"
+              ? 1.35
+              : 1;
+
+      const list: ParticleNode[] = [];
+      for (let i = 0; i < targetCount; i += 1) {
+        const angle = (Math.PI * 2 * i) / targetCount + (i % 5) * 0.43;
+        const speed = (0.28 + (i % 4) * 0.11) * speedScale;
+        list.push({
+          x: ((i * 137.5) % Math.max(1, w - 40)) + 20,
+          y: ((i * 293.7) % Math.max(1, h - 40)) + 20,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          radius: 1.8 + (i % 3) * 0.85,
+          alpha: 0.45 + (i % 4) * 0.14,
+          useSecondary: i % 2 === 1,
+        });
+      }
+      particles = list;
+    };
+
+    const syncDimensions = () => {
+      const parent = canvas.parentElement;
+      const nextWidth = Math.max(
+        320,
+        Math.floor(canvas.clientWidth || parent?.clientWidth || window.innerWidth)
+      );
+      const nextHeight = Math.max(
+        420,
+        Math.floor(canvas.clientHeight || parent?.clientHeight || 680)
+      );
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      if (nextWidth !== width || nextHeight !== height || canvas.width === 0 || canvas.height === 0) {
+        width = nextWidth;
+        height = nextHeight;
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        createParticles(width, height);
       }
     };
 
-    const resize = () => {
-      const parent = canvas.parentElement;
-      width = parent ? parent.clientWidth : window.innerWidth;
-      height = parent ? parent.clientHeight : 640;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    syncDimensions();
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(() => {
+        syncDimensions();
+      });
+      resizeObserver.observe(canvas);
+      if (canvas.parentElement) {
+        resizeObserver.observe(canvas.parentElement);
+      }
+    }
+
+    const handleWindowResize = () => {
+      syncDimensions();
     };
 
-    resize();
-    syncPaletteFromDom();
-
-    const count = Math.min(48, Math.max(22, Math.floor((width * height) / 26000)));
-    const particles: Particle[] = Array.from({ length: count }, (_, idx) => {
-      const angle = (idx * 2.39996) % (Math.PI * 2);
-      const speed = 0.25 + (idx % 5) * 0.1;
-      return {
-        x: ((idx * 137.5) % 100) * 0.01 * width,
-        y: ((idx * 73.1) % 100) * 0.01 * height,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        radius: 1.45 + (idx % 3) * 0.65,
-        baseAlphaDark: 0.38 + (idx % 4) * 0.12,
-        baseAlphaLight: 0.28 + (idx % 4) * 0.1,
-      };
-    });
-
-    const handleMouseMove = (e: MouseEvent) => {
+    const handlePointerMove = (e: MouseEvent) => {
       const rect = canvas.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-      if (x >= 0 && y >= 0 && x <= rect.width && y <= rect.height) {
-        mouse.x = x;
-        mouse.y = y;
+      if (
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom
+      ) {
+        mouse.x = e.clientX - rect.left;
+        mouse.y = e.clientY - rect.top;
         mouse.active = true;
       } else {
         mouse.active = false;
       }
     };
 
-    const handleMouseLeave = () => {
+    const handlePointerLeave = () => {
       mouse.active = false;
     };
 
-    const drawFrame = (animate: boolean) => {
-      // Dynamically read live CSS theme accent vars on every frame
-      syncPaletteFromDom();
-      const { isDark, primaryRgb, secondaryRgb } = palette;
+    window.addEventListener("resize", handleWindowResize, { passive: true });
+    window.addEventListener("mousemove", handlePointerMove, { passive: true });
+    window.addEventListener("mouseout", handlePointerLeave, { passive: true });
+
+    const connectionDistance = 155;
+    const mouseConnectionDistance = 195;
+
+    const renderFrame = () => {
+      if (width === 0 || height === 0) {
+        syncDimensions();
+      }
 
       ctx.clearRect(0, 0, width, height);
+      const { primary, secondary, isDark } = readThemeAccents();
+      const baseAlphaBoost = isDark ? 1 : 0.85;
+      const isMotionDisabled = prefs.motionSpeed === "off";
 
-      for (let i = 0; i < particles.length; i++) {
+      // Update positions & draw nodes
+      for (let i = 0; i < particles.length; i += 1) {
         const p = particles[i];
-        if (animate && particleSpeed > 0) {
-          p.x += p.vx * particleSpeed;
-          p.y += p.vy * particleSpeed;
 
+        if (!isMotionDisabled) {
+          p.x += p.vx;
+          p.y += p.vy;
+
+          if (p.x <= 8 || p.x >= width - 8) p.vx *= -1;
+          if (p.y <= 8 || p.y >= height - 8) p.vy *= -1;
+
+          // Subtle mouse attraction within radius
           if (mouse.active) {
             const dx = mouse.x - p.x;
             const dy = mouse.y - p.y;
-            const distSq = dx * dx + dy * dy;
-            if (distSq < 28000 && distSq > 16) {
-              const dist = Math.sqrt(distSq);
-              const force = ((170 - dist) / 170) * 0.65 * particleSpeed;
-              p.x += (dx / dist) * force;
-              p.y += (dy / dist) * force;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 12 && dist < mouseConnectionDistance) {
+              const pull = (1 - dist / mouseConnectionDistance) * 0.018;
+              p.x += dx * pull;
+              p.y += dy * pull;
             }
           }
-
-          if (p.x < -10) p.x = width + 10;
-          if (p.x > width + 10) p.x = -10;
-          if (p.y < -10) p.y = height + 10;
-          if (p.y > height + 10) p.y = -10;
         }
 
-        // Connect nearby particles in active primary accent color
-        for (let j = i + 1; j < particles.length; j++) {
-          const q = particles[j];
-          const dx = p.x - q.x;
-          const dy = p.y - q.y;
-          const dist = Math.hypot(dx, dy);
-          if (dist < 135) {
-            const lineAlpha = (1 - dist / 135) * (isDark ? 0.24 : 0.16);
-            ctx.strokeStyle = formatRgba(primaryRgb, lineAlpha);
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(p.x, p.y);
-            ctx.lineTo(q.x, q.y);
-            ctx.stroke();
-          }
-        }
+        const rgb = p.useSecondary ? secondary : primary;
+        const nodeAlpha = Math.min(0.95, p.alpha * baseAlphaBoost);
 
-        // Connect to mouse pointer in active secondary accent color
-        if (mouse.active) {
-          const mdx = p.x - mouse.x;
-          const mdy = p.y - mouse.y;
-          const mdist = Math.hypot(mdx, mdy);
-          if (mdist < 165) {
-            const alpha = (1 - mdist / 165) * (isDark ? 0.44 : 0.28);
-            ctx.strokeStyle = formatRgba(secondaryRgb, alpha);
-            ctx.lineWidth = 1.15;
-            ctx.beginPath();
-            ctx.moveTo(p.x, p.y);
-            ctx.lineTo(mouse.x, mouse.y);
-            ctx.stroke();
-          }
-        }
-
-        const dotRgb = i % 2 === 0 ? primaryRgb : secondaryRgb;
-        const dotAlpha = isDark ? p.baseAlphaDark : p.baseAlphaLight;
-
-        // Soft theme-synced halo glow
-        ctx.fillStyle = formatRgba(dotRgb, dotAlpha * 0.28);
+        // Soft outer atomic halo
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.radius * 2.4, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.radius * 2.6, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${(nodeAlpha * 0.22).toFixed(3)})`;
         ctx.fill();
 
-        // Crisp particle core dot
-        ctx.fillStyle = formatRgba(dotRgb, dotAlpha);
+        // Crisp glowing core
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${nodeAlpha.toFixed(3)})`;
         ctx.fill();
       }
-    };
 
-    const prefersReduced =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const isStaticMode = isReducedMotion || prefersReduced || particleSpeed === 0;
+      // Draw inter-particle constellation lines
+      for (let i = 0; i < particles.length; i += 1) {
+        const a = particles[i];
+        for (let j = i + 1; j < particles.length; j += 1) {
+          const b = particles[j];
+          const dx = a.x - b.x;
+          const dy = a.y - b.y;
+          const dist = Math.hypot(dx, dy);
 
-    // Watch root style/class mutations so even static/reduced-motion mode recolors immediately
-    const observer = new MutationObserver(() => {
-      if (isStaticMode) {
-        drawFrame(false);
-      } else {
-        syncPaletteFromDom();
+          if (dist < connectionDistance) {
+            const ratio = 1 - dist / connectionDistance;
+            const lineAlpha = ratio * (isDark ? 0.34 : 0.26);
+            const rgb = a.useSecondary ? secondary : primary;
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.strokeStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${lineAlpha.toFixed(3)})`;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          }
+        }
+
+        // Draw mouse-interactive constellation lines
+        if (mouse.active) {
+          const mdx = mouse.x - a.x;
+          const mdy = mouse.y - a.y;
+          const mDist = Math.hypot(mdx, mdy);
+          if (mDist < mouseConnectionDistance) {
+            const ratio = 1 - mDist / mouseConnectionDistance;
+            const lineAlpha = ratio * (isDark ? 0.55 : 0.42);
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(mouse.x, mouse.y);
+            ctx.strokeStyle = `rgba(${secondary[0]}, ${secondary[1]}, ${secondary[2]}, ${lineAlpha.toFixed(3)})`;
+            ctx.lineWidth = 1.25;
+            ctx.stroke();
+          }
+        }
       }
-    });
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["style", "class", "data-theme-accent", "data-theme-mode"],
-    });
 
-    const handleResize = () => {
-      resize();
-      if (isStaticMode) drawFrame(false);
+      if (!isMotionDisabled) {
+        animationFrameId = window.requestAnimationFrame(renderFrame);
+      }
     };
 
-    window.addEventListener("resize", handleResize);
-    window.addEventListener("mousemove", handleMouseMove, { passive: true });
-    window.addEventListener("mouseleave", handleMouseLeave);
-
-    if (isStaticMode) {
-      drawFrame(false);
-    } else {
-      const loop = () => {
-        drawFrame(true);
-        animId = window.requestAnimationFrame(loop);
-      };
-      animId = window.requestAnimationFrame(loop);
-    }
+    renderFrame();
 
     return () => {
-      observer.disconnect();
-      if (animId) window.cancelAnimationFrame(animId);
-      window.removeEventListener("resize", handleResize);
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseleave", handleMouseLeave);
+      if (animationFrameId) {
+        window.cancelAnimationFrame(animationFrameId);
+      }
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+      }
+      window.removeEventListener("resize", handleWindowResize);
+      window.removeEventListener("mousemove", handlePointerMove);
+      window.removeEventListener("mouseout", handlePointerLeave);
     };
-  }, [particleSpeed, isReducedMotion]);
+  }, [prefs.motionSpeed, prefs.accent, prefs.mode]);
 
   return (
     <canvas
       ref={canvasRef}
       data-testid="hero-particle-canvas"
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 h-full w-full"
+      className="pointer-events-none absolute inset-0 z-[1] h-full w-full"
     />
   );
 }

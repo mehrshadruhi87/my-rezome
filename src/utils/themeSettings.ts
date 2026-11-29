@@ -13,6 +13,8 @@ export interface ThemePaletteDefinition {
   swatches: [string, string, string, string, string];
   cssVars: {
     "--site-bg": string;
+    "--bg-base": string;
+    "--bg-surface": string;
     "--color-slate-950": string;
     "--color-slate-900": string;
     "--color-slate-800": string;
@@ -38,29 +40,31 @@ export interface ThemePaletteDefinition {
 export const THEME_PALETTES: ThemePaletteDefinition[] = [
   {
     id: "indigo_slate",
-    name: "نیلی کلاسیک (پیش‌فرض)",
-    description: "سرمه‌ای عمیق با رنگ اصلی نیلی مهندسی",
-    swatches: ["#0f172a", "#1e293b", "#4f46e5", "#818cf8", "#38bdf8"],
+    name: "آبی کهکشانی (پیش‌فرض)",
+    description: "سرمه‌ای کهکشانی عمیق با رنگ اصلی آبی و فیروزه‌ای مدرن",
+    swatches: ["#070b14", "#0f172a", "#2563eb", "#3b82f6", "#38bdf8"],
     cssVars: {
       "--site-bg": "#070b14",
+      "--bg-base": "#070b14",
+      "--bg-surface": "#0b1120",
       "--color-slate-950": "#030712",
       "--color-slate-900": "#0b1120",
       "--color-slate-800": "#1e293b",
       "--color-slate-700": "#334155",
-      "--color-indigo-300": "#a5b4fc",
-      "--color-indigo-400": "#818cf8",
-      "--color-indigo-500": "#6366f1",
-      "--color-indigo-600": "#4f46e5",
-      "--color-indigo-700": "#4338ca",
-      "--accent-300": "#a5b4fc",
-      "--accent-400": "#818cf8",
-      "--accent-500": "#6366f1",
-      "--accent-600": "#4f46e5",
-      "--accent-700": "#4338ca",
-      "--accent-primary": "#6366f1",
+      "--color-indigo-300": "#93c5fd",
+      "--color-indigo-400": "#60a5fa",
+      "--color-indigo-500": "#3b82f6",
+      "--color-indigo-600": "#2563eb",
+      "--color-indigo-700": "#1d4ed8",
+      "--accent-300": "#93c5fd",
+      "--accent-400": "#60a5fa",
+      "--accent-500": "#3b82f6",
+      "--accent-600": "#2563eb",
+      "--accent-700": "#1d4ed8",
+      "--accent-primary": "#3b82f6",
       "--accent-secondary": "#38bdf8",
-      "--accent-glow": "rgb(99 102 241 / 0.45)",
-      "--accent-rgb": "99 102 241",
+      "--accent-glow": "rgb(59 130 246 / 0.45)",
+      "--accent-rgb": "59 130 246",
       "--accent-secondary-rgb": "56 189 248",
     },
   },
@@ -71,6 +75,8 @@ export const THEME_PALETTES: ThemePaletteDefinition[] = [
     swatches: ["#071311", "#0b1c19", "#059669", "#34d399", "#14b8a6"],
     cssVars: {
       "--site-bg": "#06110f",
+      "--bg-base": "#06110f",
+      "--bg-surface": "#0b1c19",
       "--color-slate-950": "#040c0a",
       "--color-slate-900": "#0b1c19",
       "--color-slate-800": "#132d28",
@@ -99,6 +105,8 @@ export const THEME_PALETTES: ThemePaletteDefinition[] = [
     swatches: ["#08121a", "#0d1b26", "#0891b2", "#22d3ee", "#38bdf8"],
     cssVars: {
       "--site-bg": "#071119",
+      "--bg-base": "#071119",
+      "--bg-surface": "#0d1b26",
       "--color-slate-950": "#040a0f",
       "--color-slate-900": "#0d1b26",
       "--color-slate-800": "#162b3d",
@@ -127,6 +135,8 @@ export const THEME_PALETTES: ThemePaletteDefinition[] = [
     swatches: ["#12100e", "#1b1714", "#ea580c", "#fb923c", "#fbbf24"],
     cssVars: {
       "--site-bg": "#110e0c",
+      "--bg-base": "#110e0c",
+      "--bg-surface": "#1b1714",
       "--color-slate-950": "#090807",
       "--color-slate-900": "#1b1714",
       "--color-slate-800": "#2b241e",
@@ -155,6 +165,8 @@ export const THEME_PALETTES: ThemePaletteDefinition[] = [
     swatches: ["#140b12", "#1e111b", "#e11d48", "#fb7185", "#f43f5e"],
     cssVars: {
       "--site-bg": "#130a11",
+      "--bg-base": "#130a11",
+      "--bg-surface": "#1e111b",
       "--color-slate-950": "#0a0509",
       "--color-slate-900": "#1e111b",
       "--color-slate-800": "#2f1a2a",
@@ -629,11 +641,19 @@ export function applyPlatformSettingsToDocument(
     for (const [key, value] of Object.entries(palette.cssVars)) {
       if (
         !isDarkMode &&
-        (key === "--site-bg" || key.startsWith("--color-slate-"))
+        (key === "--site-bg" ||
+          key === "--bg-base" ||
+          key === "--bg-surface" ||
+          key.startsWith("--color-slate-"))
       ) {
         continue;
       }
       root.style.setProperty(key, value);
+    }
+    if (!isDarkMode) {
+      root.style.setProperty("--site-bg", "#f1f5f9");
+      root.style.setProperty("--bg-base", "#f1f5f9");
+      root.style.setProperty("--bg-surface", "#e9eff6");
     }
     root.dataset.adminPalette = palette.id;
     root.dataset.themeSource = options?.forcePreview ? "admin-preview" : "admin";

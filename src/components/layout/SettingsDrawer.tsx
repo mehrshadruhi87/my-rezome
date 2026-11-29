@@ -144,8 +144,8 @@ export function SettingsDrawer({
             </div>
 
             <div className="flex-1 space-y-6 p-5">
-              {/* Mobile Quick Search */}
-              <form onSubmit={handleSearchSubmit} className="md:hidden">
+              {/* Mobile & Tablet Quick Search (< 1280px) */}
+              <form onSubmit={handleSearchSubmit} className="xl:hidden">
                 <div className="relative">
                   <input
                     type="search"
@@ -449,7 +449,7 @@ export function SettingsDrawer({
                 })}
                 {(user?.role === "ADMIN" || user?.role === "INSTRUCTOR") && (
                   <Link
-                    href="/admin"
+                    href={user.role === "ADMIN" ? "/admin" : "/instructor"}
                     onClick={onClose}
                     className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors"
                   >
