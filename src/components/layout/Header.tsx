@@ -269,8 +269,8 @@ export function Header() {
             </nav>
           </div>
 
-          {/* Left-Side Group (RTL End): Search Bar + Cart + Profile/Login + Logout */}
-          <div className="flex items-center gap-3 whitespace-nowrap shrink-0">
+          {/* Centered Middle Desktop Search Container */}
+          <div className="hidden xl:flex flex-1 justify-center px-4">
             {/* Expandable Live Autocomplete Search Bar (Desktop xl+ only) */}
             <div
               ref={searchRef}
@@ -378,6 +378,10 @@ export function Header() {
                 </div>
               )}
             </div>
+          </div>
+
+          {/* Left-Side Group (RTL End): Cart + Profile/Login + Logout */}
+          <div className="flex items-center gap-3 whitespace-nowrap shrink-0">
             <Link
               href="/cart"
               data-testid="header-cart-link"
