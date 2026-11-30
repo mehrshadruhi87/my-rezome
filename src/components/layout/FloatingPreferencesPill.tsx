@@ -16,7 +16,7 @@ export function FloatingPreferencesPill() {
           ? "Language and theme preferences"
           : "تنظیمات زبان و تم"
       }
-      className="fixed bottom-4 left-4 sm:bottom-5 sm:left-5 z-40 pointer-events-auto scale-90 sm:scale-100 origin-bottom-left flex items-center gap-1.5 sm:gap-2.5 rounded-xl border border-slate-300/80 dark:border-white/15 bg-white/85 dark:bg-slate-900/80 px-2.5 py-1.5 sm:px-3 sm:py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_8px_20px_rgba(0,0,0,0.45)] backdrop-blur-xl transition-all"
+      className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-xl border border-slate-300/80 dark:border-white/15 bg-white/85 dark:bg-slate-900/85 px-2.5 py-1.5 sm:px-3 sm:py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_8px_20px_rgba(0,0,0,0.45)] backdrop-blur-xl transition-all"
     >
       {/* Text-only FA | EN Language Toggle */}
       <div className="flex items-center gap-1 text-[11px] font-black tracking-wide">

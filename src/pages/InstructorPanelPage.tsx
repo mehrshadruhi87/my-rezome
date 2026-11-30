@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "../router";
 import { useAuth } from "../context/AuthContext";
 import { apiRequest } from "../lib/api";
-import { uploadCourseAssetToSupabase } from "../lib/supabaseStorage";
+import { uploadCourseAssetToSupabase } from "../lib/supabase";
 import { syncSupabaseAuthSessionToLocalStore } from "../lib/localBackend";
 import { filterInstructorCourses } from "../lib/accessControl";
 import {

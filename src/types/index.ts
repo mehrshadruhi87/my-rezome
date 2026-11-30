@@ -144,6 +144,9 @@ export interface InstructorApplication {
 export interface ContentSubmissionItem {
   id: string;
   type: SubmissionType;
+  targetType?: string;
+  targetId?: string;
+  title?: string;
   courseId: string;
   courseTitle: string;
   instructorId: string;

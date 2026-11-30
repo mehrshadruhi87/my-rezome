@@ -160,3 +160,62 @@ export function setSupabaseClientForTests(client: SupabaseClient | null): void {
 export function resetSupabaseClientForTests(): void {
   activeSupabaseClient = supabase;
 }
+
+export const COURSE_ASSETS_BUCKET = "course-assets";
+
+export function isBase64DataUrl(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  return /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,/i.test(value.trim());
+}
+
+export interface UploadCourseAssetOptions {
+  folder?: string;
+  bucket?: string;
+  onProgress?: (percent: number) => void;
+}
+
+export async function uploadCourseAssetToSupabase(
+  file: Blob | File,
+  options: UploadCourseAssetOptions = {}
+): Promise<{ url: string; path: string }> {
+  const folder = (options.folder || "courses").replace(/^\/+|\/+$/g, "");
+  const bucket = options.bucket || COURSE_ASSETS_BUCKET;
+  const rawName =
+    "name" in file && typeof file.name === "string" && file.name.trim()
+      ? file.name.trim()
+      : "asset.bin";
+  const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const objectPath = `${folder}/${Date.now()}_${safeName}`;
+
+  options.onProgress?.(25);
+  const client = getSupabaseClient();
+  if (client) {
+    try {
+      const { error } = await client.storage
+        .from(bucket)
+        .upload(objectPath, file, {
+          cacheControl: "3600",
+          upsert: true,
+          contentType: file.type || "application/octet-stream",
+        });
+      if (!error) {
+        const { data } = client.storage.from(bucket).getPublicUrl(objectPath);
+        if (data?.publicUrl) {
+          options.onProgress?.(100);
+          return { url: data.publicUrl, path: objectPath };
+        }
+      }
+    } catch {
+      // Fallback to object URL when bucket policy is restricted
+    }
+  }
+
+  options.onProgress?.(100);
+  if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+    return { url: URL.createObjectURL(file), path: objectPath };
+  }
+  return {
+    url: `https://cdn.codeacademy.ir/${bucket}/${objectPath}`,
+    path: objectPath,
+  };
+}

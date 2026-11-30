@@ -29,7 +29,7 @@ import {
 import {
   isBase64DataUrl,
   uploadCourseAssetToSupabase,
-} from "./supabaseStorage";
+} from "./supabase";
 import {
   approveOrUpdateInstructorInSupabase,
   deleteSupabaseNews,

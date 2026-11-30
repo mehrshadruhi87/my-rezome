@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { apiRequest } from "../../lib/api";
-import { uploadCourseAssetToSupabase } from "../../lib/supabaseStorage";
+import { uploadCourseAssetToSupabase } from "../../lib/supabase";
 import { useAuth } from "../../context/AuthContext";
 import type {
   ChapterItem,

@@ -216,7 +216,7 @@ export function CyberHero() {
     >
       {/* 1. Animated Mesh Gradient Layer */}
       <div
-        className="cyber-mesh-bg pointer-events-none absolute inset-0"
+        className="cyber-mesh-bg pointer-events-none absolute inset-0 z-0"
         aria-hidden="true"
       >
         <div className="cyber-orb cyber-orb-1" />
@@ -227,7 +227,7 @@ export function CyberHero() {
       {/* 2. Subtle Neon Grid Layer */}
       <div
         aria-hidden="true"
-        className="cyber-grid pointer-events-none absolute inset-0 opacity-70 dark:opacity-100"
+        className="cyber-grid pointer-events-none absolute inset-0 z-0 opacity-70 dark:opacity-100"
       />
 
       {/* 3. Interactive Mouse-Reactive Particle Network */}

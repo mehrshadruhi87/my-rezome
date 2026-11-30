@@ -35,10 +35,14 @@ html.dark {
   --site-text: #f8fafc;
 }
 
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 html {
   scroll-behavior: smooth;
-  overflow-x: clip;
-  max-width: 100%;
 }
 
 body {
@@ -46,8 +50,6 @@ body {
   color: var(--site-text);
   font-family: var(--font-sans);
   line-height: var(--site-line-height);
-  overflow-x: clip;
-  max-width: 100%;
   transition: background-color 220ms ease, color 220ms ease;
 }
 
