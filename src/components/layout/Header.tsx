@@ -114,7 +114,7 @@ export function Header() {
             : "border-b border-transparent bg-transparent shadow-none"
         }`}
       >
-        <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-2 sm:gap-3 lg:gap-4 px-4 sm:px-6 lg:px-8 whitespace-nowrap">
+        <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 flex h-16 items-center justify-between gap-2 sm:gap-3 lg:gap-4 whitespace-nowrap shrink-0">
           {/* Zone 1 & 2: Hamburger Drawer Trigger + Brand + Desktop Nav */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
             <button
