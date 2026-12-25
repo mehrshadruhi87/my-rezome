@@ -1,4 +1,6 @@
-import type { OrderRecord } from "../types";
+import type { CourseSummary, OrderRecord } from "../types";
+
+export type RevenueRangeDays = 7 | 14 | 30;
 
 export interface DailyRevenuePoint {
   dateKey: string; // YYYY-MM-DD
@@ -12,6 +14,8 @@ export interface RevenueAnalyticsSummary {
   totalRevenue: number;
   totalCompletedOrders: number;
   maxDailyRevenue: number;
+  averageDailyRevenue: number;
+  targetLineRevenue: number;
 }
 
 export interface OnlineSnapshotPoint {
@@ -28,6 +32,16 @@ export interface OnlineTrendSummary {
   currentCount: number;
   badgeText: string;
 }
+
+export interface CourseBreakdownItem {
+  id: string;
+  title: string;
+  count: number;
+  revenue: number;
+  sharePercent: number;
+}
+
+export type OrderFilterStatus = "ALL" | "COMPLETED" | "PENDING" | "CANCELLED";
 
 function toUtcDateKey(date: Date): string {
   const y = date.getFullYear();
@@ -48,7 +62,7 @@ function formatShortPersianDay(date: Date): string {
 }
 
 /**
- * Aggregates REAL completed orders over the last `days` (7 or 14) with zero dummy numbers.
+ * Aggregates REAL completed orders over the last `days` (7, 14, or 30) with zero dummy values.
  */
 export function buildDailyRevenueSeries(
   orders: Array<
@@ -56,7 +70,7 @@ export function buildDailyRevenueSeries(
       totalAmount?: number;
     }
   >,
-  days: 7 | 14 = 14,
+  days: RevenueRangeDays = 14,
   referenceNow: Date = new Date()
 ): RevenueAnalyticsSummary {
   const bucketMap = new Map<string, DailyRevenuePoint>();
@@ -100,12 +114,20 @@ export function buildDailyRevenueSeries(
     (max, pt) => (pt.revenue > max ? pt.revenue : max),
     0
   );
+  const averageDailyRevenue =
+    days > 0 ? Math.round(totalRevenue / days) : 0;
+  const targetLineRevenue =
+    averageDailyRevenue > 0
+      ? Math.round(averageDailyRevenue * 1.2)
+      : 0;
 
   return {
     points,
     totalRevenue,
     totalCompletedOrders,
     maxDailyRevenue,
+    averageDailyRevenue,
+    targetLineRevenue,
   };
 }
 
@@ -127,7 +149,6 @@ export function computeOnlineTrendDelta(
     };
   }
 
-  // Compare against the previous point before the newest snapshot (or the latest if only 1 exists)
   const prevIdx = snapshots.length >= 2 ? snapshots.length - 2 : 0;
   const previousCount = Math.max(0, Math.round(snapshots[prevIdx].onlineCount));
   const delta = currentCount - previousCount;
@@ -157,4 +178,116 @@ export function computeOnlineTrendDelta(
     currentCount,
     badgeText: "پایدار نسبت به بازه قبل",
   };
+}
+
+/**
+ * Filters real orders for the Overview recent orders inline tabs.
+ */
+export function filterAdminOrders(
+  orders: OrderRecord[],
+  filter: OrderFilterStatus
+): OrderRecord[] {
+  if (filter === "ALL") return orders;
+  return orders.filter((ord) => {
+    const status = String(ord.status || "").toUpperCase();
+    if (filter === "COMPLETED") return status === "COMPLETED";
+    if (filter === "PENDING") return status === "PENDING";
+    return status === "CANCELLED" || status === "FAILED" || status === "REFUNDED";
+  });
+}
+
+/**
+ * Derives top course share bars strictly from real `courses` and `COMPLETED` `orders`.
+ */
+export function buildCourseEnrollmentBreakdown(
+  courses: Array<Pick<CourseSummary, "id" | "title" | "studentsCount">>,
+  orders: Array<{
+    status: string;
+    items?: Array<{ courseId?: string; courseTitle?: string; price?: number }>;
+  }>,
+  limit = 5
+): CourseBreakdownItem[] {
+  const orderCountByCourse = new Map<string, { count: number; revenue: number; title: string }>();
+
+  for (const ord of orders) {
+    if (String(ord.status || "").toUpperCase() !== "COMPLETED") continue;
+    for (const item of ord.items || []) {
+      const id = String(item.courseId || item.courseTitle || "");
+      if (!id) continue;
+      const prev = orderCountByCourse.get(id) || {
+        count: 0,
+        revenue: 0,
+        title: item.courseTitle || "دوره",
+      };
+      prev.count += 1;
+      prev.revenue += Math.max(0, Number(item.price || 0));
+      orderCountByCourse.set(id, prev);
+    }
+  }
+
+  const merged = new Map<string, { id: string; title: string; count: number; revenue: number }>();
+
+  for (const c of courses) {
+    const ordStats = orderCountByCourse.get(c.id);
+    const enrolled = Math.max(0, Number(c.studentsCount || 0));
+    const count = ordStats ? Math.max(ordStats.count, enrolled) : enrolled;
+    merged.set(c.id, {
+      id: c.id,
+      title: c.title,
+      count,
+      revenue: ordStats?.revenue || 0,
+    });
+  }
+
+  for (const [id, ordStats] of orderCountByCourse.entries()) {
+    if (!merged.has(id)) {
+      merged.set(id, {
+        id,
+        title: ordStats.title,
+        count: ordStats.count,
+        revenue: ordStats.revenue,
+      });
+    }
+  }
+
+  const sorted = Array.from(merged.values())
+    .sort((a, b) => b.count - a.count || b.revenue - a.revenue)
+    .slice(0, limit);
+
+  const totalCount = sorted.reduce((sum, item) => sum + item.count, 0);
+
+  return sorted.map((item) => ({
+    ...item,
+    sharePercent:
+      totalCount > 0 ? Math.round((item.count / totalCount) * 100) : 0,
+  }));
+}
+
+/**
+ * Generates UTF-8 CSV with BOM for Persian Excel compatibility.
+ */
+export function buildCsvContent(
+  headers: string[],
+  rows: Array<Array<string | number | null | undefined>>
+): string {
+  const escapeCell = (value: string | number | null | undefined) => {
+    const str = String(value ?? "");
+    const safe = str.replace(/"/g, '""');
+    return `"${safe}"`;
+  };
+  const lines = [
+    headers.map(escapeCell).join(","),
+    ...rows.map((row) => row.map(escapeCell).join(",")),
+  ];
+  return `\uFEFF${lines.join("\n")}`;
+}
+
+export function getPersianInitials(name: string): string {
+  const cleaned = String(name || "").trim();
+  if (!cleaned) return "ک";
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`;
+  }
+  return parts[0].slice(0, 2);
 }

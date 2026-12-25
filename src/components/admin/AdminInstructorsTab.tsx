@@ -209,20 +209,20 @@ export function AdminInstructorsTab({
       return {
         label: "آپلود ویدیو / جلسه",
         icon: Film,
-        cls: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300",
+        cls: "adm-badge-accent",
       };
     }
     if (type === "course_edit") {
       return {
         label: "ویرایش دوره / قیمت",
         icon: Edit3,
-        cls: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+        cls: "adm-badge-neutral",
       };
     }
     return {
       label: "دوره جدید",
       icon: BookOpen,
-      cls: "bg-purple-500/15 text-purple-700 dark:text-purple-300",
+      cls: "adm-badge-accent",
     };
   };
 

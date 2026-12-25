@@ -58,14 +58,14 @@ function ToggleRow({
         onClick={() => onChange(!checked)}
         className={`relative inline-flex h-7 w-14 shrink-0 items-center rounded-full border transition-colors px-1 ${
           checked
-            ? "border-indigo-500 bg-indigo-600 justify-end"
+            ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] justify-end"
             : "border-slate-400 dark:border-slate-700 bg-slate-300 dark:bg-slate-800 justify-start"
         }`}
       >
         <span className="sr-only">{label}</span>
         <span
           className={`flex h-5 w-5 items-center justify-center rounded-full bg-white text-[9px] font-black shadow transition-transform ${
-            checked ? "text-indigo-700" : "text-slate-600"
+            checked ? "text-[var(--accent-text)]" : "text-slate-600"
           }`}
         >
           {checked ? "✓" : "×"}
@@ -227,7 +227,7 @@ export function AdminSettingsTab() {
           <button
             type="submit"
             disabled={saving || resetting}
-            className="btn-3d inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-indigo-500 transition-colors disabled:opacity-50 whitespace-nowrap"
+            className="adm-btn-primary inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-xs font-bold transition-colors disabled:opacity-50 whitespace-nowrap"
           >
             <Save className="h-3.5 w-3.5" />
             <span>{saving ? "در حال ذخیره..." : "ذخیره تنظیمات"}</span>
@@ -239,7 +239,7 @@ export function AdminSettingsTab() {
       <section className="rounded-2xl border border-slate-300 dark:border-slate-800 bg-[#E9EFF6] dark:bg-slate-900/70 p-6 space-y-5">
         <div className="flex items-center justify-between gap-2 border-b border-slate-300 dark:border-slate-800 pb-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600/15 text-indigo-600 dark:text-indigo-400">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-soft-bg)] text-[var(--accent-text)]">
               <Palette className="h-5 w-5" />
             </div>
             <div>
@@ -271,7 +271,7 @@ export function AdminSettingsTab() {
                 onClick={() => updateDraft("defaultPalette", palette.id)}
                 className={`group flex flex-col justify-between rounded-2xl border p-4 text-right transition-all ${
                   active
-                    ? "border-indigo-400 bg-indigo-600/15 ring-2 ring-indigo-500/30"
+                    ? "border-[var(--accent-border)] bg-[var(--accent-soft-bg)] ring-1 ring-[var(--accent-border)]"
                     : "border-slate-800 bg-slate-950/70 hover:border-slate-700"
                 }`}
               >
@@ -281,7 +281,7 @@ export function AdminSettingsTab() {
                       {palette.name}
                     </span>
                     {active && (
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-white">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-on-primary)]">
                         <Check className="h-3 w-3" />
                       </span>
                     )}
@@ -314,7 +314,7 @@ export function AdminSettingsTab() {
       {/* SECTION 2: TYPOGRAPHY, FONT SIZES & RADIUS */}
       <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-6">
         <div className="flex items-center gap-2.5 border-b border-slate-800 pb-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600/15 text-indigo-400">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-soft-bg)] text-[var(--accent-text)]">
             <Type className="h-5 w-5" />
           </div>
           <div>
@@ -345,7 +345,7 @@ export function AdminSettingsTab() {
                     style={{ fontFamily: font.cssFamily }}
                     className={`rounded-xl border p-3.5 text-right transition-colors ${
                       active
-                        ? "border-indigo-400 bg-indigo-600/15"
+                        ? "border-[var(--accent-border)] bg-[var(--accent-soft-bg)]"
                         : "border-slate-800 bg-slate-950/70 hover:border-slate-700"
                     }`}
                   >
@@ -354,7 +354,7 @@ export function AdminSettingsTab() {
                         {font.name}
                       </span>
                       {active && (
-                        <Check className="h-4 w-4 text-indigo-400 shrink-0" />
+                        <Check className="h-4 w-4 text-[var(--accent-text)] shrink-0" />
                       )}
                     </div>
                     <p className="mt-1 text-[11px] text-slate-400">
@@ -377,7 +377,7 @@ export function AdminSettingsTab() {
                   >
                     اندازه فونت پایه سایت
                   </label>
-                  <span className="font-mono font-bold text-indigo-400 tabular-nums">
+                  <span className="font-mono font-bold text-[var(--accent-text)] tabular-nums">
                     {toPersianDigits(draft.baseFontSize)} px
                   </span>
                 </div>
@@ -391,7 +391,8 @@ export function AdminSettingsTab() {
                   onChange={(e) =>
                     updateDraft("baseFontSize", Number(e.target.value))
                   }
-                  className="w-full accent-indigo-500 cursor-pointer"
+                  className="w-full cursor-pointer"
+                  style={{ accentColor: "var(--accent-primary)" }}
                 />
                 <div className="mt-2 grid grid-cols-5 gap-1.5">
                   {[14, 15, 16, 17, 18].map((px) => (
@@ -401,7 +402,7 @@ export function AdminSettingsTab() {
                       onClick={() => updateDraft("baseFontSize", px)}
                       className={`rounded-lg py-1.5 text-[11px] font-bold tabular-nums transition-colors ${
                         draft.baseFontSize === px
-                          ? "bg-indigo-600 text-white"
+                          ? "bg-[var(--accent-primary)] text-[var(--accent-on-primary)]"
                           : "border border-slate-800 bg-slate-900 text-slate-400 hover:text-white"
                       }`}
                     >
@@ -428,7 +429,7 @@ export function AdminSettingsTab() {
                       onClick={() => updateDraft("headingScale", item.val)}
                       className={`rounded-lg py-1.5 text-[11px] font-bold transition-colors ${
                         draft.headingScale === item.val
-                          ? "bg-indigo-600 text-white"
+                          ? "bg-[var(--accent-primary)] text-[var(--accent-on-primary)]"
                           : "border border-slate-800 bg-slate-900 text-slate-400 hover:text-white"
                       }`}
                     >
@@ -454,7 +455,7 @@ export function AdminSettingsTab() {
                       onClick={() => updateDraft("lineHeight", item.val)}
                       className={`rounded-lg py-1.5 text-[11px] font-bold transition-colors ${
                         draft.lineHeight === item.val
-                          ? "bg-indigo-600 text-white"
+                          ? "bg-[var(--accent-primary)] text-[var(--accent-on-primary)]"
                           : "border border-slate-800 bg-slate-900 text-slate-400 hover:text-white"
                       }`}
                     >
@@ -480,7 +481,7 @@ export function AdminSettingsTab() {
                       onClick={() => updateDraft("borderRadius", id)}
                       className={`rounded-lg py-1.5 text-[11px] font-bold transition-colors ${
                         draft.borderRadius === id
-                          ? "bg-indigo-600 text-white"
+                          ? "bg-[var(--accent-primary)] text-[var(--accent-on-primary)]"
                           : "border border-slate-800 bg-slate-900 text-slate-400 hover:text-white"
                       }`}
                     >
@@ -499,7 +500,7 @@ export function AdminSettingsTab() {
                 lineHeight: draft.lineHeight,
               }}
             >
-              <div className="text-[11px] font-bold text-indigo-400">
+              <div className="text-[11px] font-bold text-[var(--accent-text)]">
                 پیش‌نمایش زنده فونت: {activeFont.name}
               </div>
               <div
@@ -523,7 +524,7 @@ export function AdminSettingsTab() {
       {/* SECTION 3: BRANDING, HERO & ANNOUNCEMENT BAR */}
       <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-5">
         <div className="flex items-center gap-2.5 border-b border-slate-800 pb-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600/15 text-indigo-400">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-soft-bg)] text-[var(--accent-text)]">
             <Sparkles className="h-5 w-5" />
           </div>
           <div>
@@ -743,7 +744,7 @@ export function AdminSettingsTab() {
       {/* SECTION 3B: HERO CTA BUTTONS, SEARCH & TRUST CARDS */}
       <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-5">
         <div className="flex items-center gap-2.5 border-b border-slate-800 pb-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600/15 text-indigo-400">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-soft-bg)] text-[var(--accent-text)]">
             <Sparkles className="h-5 w-5" />
           </div>
           <div>
@@ -849,7 +850,7 @@ export function AdminSettingsTab() {
           <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
             <label
               htmlFor="set-trust-2-title"
-              className="block text-[11px] font-bold text-indigo-400"
+              className="block text-[11px] font-bold text-[var(--accent-text)]"
             >
               کارت اعتماد ۲ (عنوان و توضیح)
             </label>
@@ -897,7 +898,7 @@ export function AdminSettingsTab() {
       {/* SECTION 3C: SECTION HEADINGS & SUBTITLES */}
       <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-5">
         <div className="flex items-center gap-2.5 border-b border-slate-800 pb-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600/15 text-indigo-400">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-soft-bg)] text-[var(--accent-text)]">
             <Type className="h-5 w-5" />
           </div>
           <div>
@@ -947,7 +948,7 @@ export function AdminSettingsTab() {
               key={sec.titleKey}
               className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5"
             >
-              <div className="text-[11px] font-bold text-indigo-300">
+              <div className="text-[11px] font-bold text-[var(--accent-text)]">
                 {sec.label}
               </div>
               <input
@@ -973,7 +974,7 @@ export function AdminSettingsTab() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
           <div className="flex items-center gap-2.5 border-b border-slate-800 pb-4">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600/15 text-indigo-400">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-soft-bg)] text-[var(--accent-text)]">
               <Layout className="h-5 w-5" />
             </div>
             <div>
@@ -1048,7 +1049,7 @@ export function AdminSettingsTab() {
 
         <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
           <div className="flex items-center gap-2.5 border-b border-slate-800 pb-4">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600/15 text-indigo-400">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-soft-bg)] text-[var(--accent-text)]">
               <Sliders className="h-5 w-5" />
             </div>
             <div>

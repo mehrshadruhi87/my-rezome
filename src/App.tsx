@@ -110,6 +110,8 @@ function AppShell() {
   const { pathname } = useRouter();
   const cleanPath = pathname.replace(/\/+$/, "") || "/";
   const isHomeRoute = cleanPath === "/";
+  const isAdminRoute =
+    cleanPath === "/admin" || cleanPath.startsWith("/admin/");
 
   React.useEffect(() => {
     const stopPresence = startGlobalOnlinePresence(user, cleanPath);
@@ -125,6 +127,29 @@ function AppShell() {
       unsubscribe();
     };
   }, []);
+
+  if (isAdminRoute) {
+    return (
+      <div
+        dir={isRtl ? "rtl" : "ltr"}
+        className="min-h-screen w-full antialiased"
+      >
+        <AdminPage />
+        <PasswordRecoveryModal />
+        <Toaster
+          position="bottom-right"
+          dir={isRtl ? "rtl" : "ltr"}
+          theme={prefs.mode}
+          richColors
+          toastOptions={{
+            style: {
+              fontFamily: "var(--font-sans)",
+            },
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div

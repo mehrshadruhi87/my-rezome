@@ -438,10 +438,10 @@ export function AdminMediaUploadManager({
           <div className="rounded-2xl border border-slate-300 dark:border-slate-800 bg-[#E9EFF6] dark:bg-slate-900/75 p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-300 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2 text-sm font-black text-slate-900 dark:text-white">
-                <Paperclip className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <Paperclip className="h-4 w-4 text-[var(--accent-text)]" />
                 <span>فایل‌های قابل دانلود جلسه</span>
               </div>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-500 transition-colors">
+              <label className="adm-btn-primary inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold transition-colors">
                 <FileUp className="h-3.5 w-3.5" />
                 <span>
                   {uploadingFile
@@ -471,7 +471,7 @@ export function AdminMediaUploadManager({
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-300 dark:bg-slate-800">
                   <div
-                    className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                    className="h-full rounded-full bg-[var(--accent-primary)] transition-all duration-300"
                     style={{ width: `${fileUploadProgress}%` }}
                   />
                 </div>
@@ -524,7 +524,7 @@ export function AdminMediaUploadManager({
                     className="flex items-center justify-between gap-3 rounded-xl border border-slate-300 dark:border-slate-800 bg-[#F1F5F9] dark:bg-slate-950/70 px-3.5 py-2.5 text-xs"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <Download className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <Download className="h-4 w-4 text-[var(--accent-text)] shrink-0" />
                       <div className="min-w-0">
                         <div className="font-bold text-slate-900 dark:text-white truncate">
                           {att.title}

@@ -793,3 +793,449 @@ html.dark ::-webkit-scrollbar-thumb {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--accent-600);
 }
+
+/* ==========================================================================
+   ENTERPRISE ADMIN CONSOLE — 3-LAYER DYNAMIC THEME TOKENS
+   Primitive -> Semantic -> Component (strictly scoped to .admin-console)
+   Synced 1:1 with global accent theme tokens (matte, >= 4.5:1 contrast)
+   ========================================================================== */
+.admin-console {
+  /* Layer 1: Primitive Neutral & Status Palette */
+  --adm-p-canvas-light: #f6f7fb;
+  --adm-p-white: #ffffff;
+  --adm-p-ink-dark: #090d16;
+  --adm-p-subtle-light: #f1f4f9;
+  --adm-p-hover-light: #e9eef6;
+  --adm-p-border-light: #e4e9f2;
+  --adm-p-border-strong-light: #cfd7e5;
+
+  --adm-p-navy-950: #0b0e14;
+  --adm-p-navy-900: #0f172a;
+  --adm-p-navy-800: #1e293b;
+  --adm-p-graphite-900: #12161f;
+  --adm-p-graphite-850: #171c27;
+  --adm-p-graphite-800: #1f2633;
+  --adm-p-graphite-700: #2b3445;
+
+  --adm-p-slate-900: #0f172a;
+  --adm-p-slate-600: #475569;
+  --adm-p-slate-500: #64748b;
+  --adm-p-slate-400: #94a3b8;
+  --adm-p-slate-300: #cbd5e1;
+  --adm-p-slate-100: #f1f5f9;
+
+  /* Reserved Semantic Status Primitives (never overridden by brand accent) */
+  --adm-p-emerald-600: #047857;
+  --adm-p-emerald-500: #10b981;
+  --adm-p-emerald-400: #34d399;
+  --adm-p-emerald-50: #ecfdf5;
+
+  --adm-p-amber-600: #b45309;
+  --adm-p-amber-500: #f59e0b;
+  --adm-p-amber-400: #fbbf24;
+  --adm-p-amber-50: #fffbeb;
+
+  --adm-p-red-600: #dc2626;
+  --adm-p-red-500: #ef4444;
+  --adm-p-red-400: #f87171;
+  --adm-p-red-50: #fef2f2;
+
+  /* Layer 2: Dynamic Accent Semantic Tokens (reads active global theme CSS vars)
+     Default matte fallback matches Galactic Blue (#2563eb / #fff = 5.17:1) */
+  --accent-primary: var(--adm-accent-fill, #2563eb);
+  --accent-primary-hover: var(--adm-accent-fill-hover, #1d4ed8);
+  --accent-on-primary: var(--adm-accent-ink, #ffffff);
+  --accent-soft-bg: var(--adm-accent-soft, rgba(37, 99, 235, 0.08));
+  --accent-border: var(--adm-accent-stroke, rgba(37, 99, 235, 0.24));
+  --accent-text: var(--adm-accent-fg-light, #1d4ed8);
+
+  --adm-accent: var(--accent-primary);
+  --adm-accent-hover: var(--accent-primary-hover);
+  --adm-accent-on: var(--accent-on-primary);
+  --adm-accent-soft: var(--accent-soft-bg);
+  --adm-accent-border: var(--accent-border);
+  --adm-accent-text: var(--accent-text);
+
+  /* Neutral Canvas & Surface Semantic Tokens (Crisp Light Default) */
+  --adm-bg-canvas: var(--adm-p-canvas-light);
+  --adm-bg-surface: var(--adm-p-white);
+  --adm-bg-subtle: var(--adm-p-subtle-light);
+  --adm-bg-hover: var(--adm-p-hover-light);
+  --surface-hover: var(--adm-bg-hover);
+  --adm-bg-header: rgba(255, 255, 255, 0.94);
+  --adm-border: var(--adm-p-border-light);
+  --adm-border-strong: var(--adm-p-border-strong-light);
+
+  --adm-text-primary: var(--adm-p-slate-900);
+  --adm-text-secondary: var(--adm-p-slate-600);
+  --adm-text-muted: var(--adm-p-slate-500);
+
+  /* Semantic Status Tokens */
+  --adm-success: var(--adm-p-emerald-500);
+  --adm-success-soft: var(--adm-p-emerald-50);
+  --adm-success-border: rgba(4, 120, 87, 0.22);
+  --adm-success-text: var(--adm-p-emerald-600);
+
+  --adm-warning: var(--adm-p-amber-500);
+  --adm-warning-soft: var(--adm-p-amber-50);
+  --adm-warning-border: rgba(180, 83, 9, 0.24);
+  --adm-warning-text: var(--adm-p-amber-600);
+
+  --adm-danger: var(--adm-p-red-500);
+  --adm-danger-soft: var(--adm-p-red-50);
+  --adm-danger-border: rgba(220, 38, 38, 0.24);
+  --adm-danger-text: var(--adm-p-red-600);
+
+  /* Focal Deep-Navy Analytics Hero Card */
+  --adm-hero-surface: var(--adm-p-navy-900);
+  --adm-hero-grid: var(--adm-p-navy-800);
+  --adm-hero-text: #f8fafc;
+  --adm-hero-muted: #94a3b8;
+  --adm-hero-border: #1e293b;
+  --adm-hero-control: #172033;
+  --adm-hero-accent: var(--adm-accent-hero-line, #60a5fa);
+  --adm-hero-bar: var(--adm-accent-hero-bar, #3b82f6);
+  --adm-hero-bar-active: var(--adm-accent-hero-bar-active, #93c5fd);
+  --adm-hero-tooltip-bg: #020617;
+
+  --adm-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --adm-shadow-popover: 0 10px 28px -8px rgba(15, 23, 42, 0.14);
+  --adm-shadow-modal: 0 24px 60px -16px rgba(15, 23, 42, 0.28);
+  --adm-overlay: rgba(15, 23, 42, 0.45);
+  --adm-code-bg: #0b0e14;
+  --adm-code-text: #6ee7b7;
+
+  background-color: var(--adm-bg-canvas);
+  color: var(--adm-text-primary);
+  font-family: var(--font-sans);
+}
+
+/* Clean Sans-Serif in English LTR Mode */
+html[data-language="en"] .admin-console {
+  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, sans-serif;
+}
+
+/* ==========================================================================
+   MATTE STUDIO CALIBRATION PER GLOBAL ACCENT THEME (all >= 4.5:1 contrast)
+   Matches both User Accent (data-theme-accent) & Admin Palette (data-admin-palette)
+   ========================================================================== */
+
+/* Galactic Blue / Indigo Slate — #2563eb + #ffffff = 5.17:1 */
+html[data-admin-palette="indigo_slate"] .admin-console,
+html[data-theme-accent="galaxy_blue"] .admin-console {
+  --adm-accent-fill: #2563eb;
+  --adm-accent-fill-hover: #1d4ed8;
+  --adm-accent-ink: #ffffff;
+  --adm-accent-soft: rgba(37, 99, 235, 0.09);
+  --adm-accent-stroke: rgba(37, 99, 235, 0.26);
+  --adm-accent-fg-light: #1d4ed8;
+  --adm-accent-fg-dark: #93c5fd;
+  --adm-accent-hero-line: #60a5fa;
+  --adm-accent-hero-bar: #3b82f6;
+  --adm-accent-hero-bar-active: #93c5fd;
+}
+
+/* Emerald Green / Emerald Obsidian — #047857 + #ffffff = 5.48:1 (matte, zero neon!) */
+html[data-admin-palette="emerald_obsidian"] .admin-console,
+html[data-theme-accent="emerald_green"] .admin-console {
+  --adm-accent-fill: #047857;
+  --adm-accent-fill-hover: #065f46;
+  --adm-accent-ink: #ffffff;
+  --adm-accent-soft: rgba(4, 120, 87, 0.1);
+  --adm-accent-stroke: rgba(4, 120, 87, 0.28);
+  --adm-accent-fg-light: #047857;
+  --adm-accent-fg-dark: #6ee7b7;
+  --adm-accent-hero-line: #34d399;
+  --adm-accent-hero-bar: #10b981;
+  --adm-accent-hero-bar-active: #6ee7b7;
+}
+
+/* Cyan Ocean — #0e7490 + #ffffff = 5.36:1 (matte deep cyan) */
+html[data-admin-palette="cyan_ocean"] .admin-console {
+  --adm-accent-fill: #0e7490;
+  --adm-accent-fill-hover: #155e75;
+  --adm-accent-ink: #ffffff;
+  --adm-accent-soft: rgba(14, 116, 144, 0.1);
+  --adm-accent-stroke: rgba(14, 116, 144, 0.28);
+  --adm-accent-fg-light: #0e7490;
+  --adm-accent-fg-dark: #67e8f9;
+  --adm-accent-hero-line: #22d3ee;
+  --adm-accent-hero-bar: #06b6d4;
+  --adm-accent-hero-bar-active: #67e8f9;
+}
+
+/* Cyber Orange / Amber Carbon — #c2410c + #ffffff = 5.18:1 (refined burnt amber) */
+html[data-admin-palette="amber_carbon"] .admin-console,
+html[data-theme-accent="cyber_orange"] .admin-console {
+  --adm-accent-fill: #c2410c;
+  --adm-accent-fill-hover: #9a3412;
+  --adm-accent-ink: #ffffff;
+  --adm-accent-soft: rgba(194, 65, 12, 0.09);
+  --adm-accent-stroke: rgba(194, 65, 12, 0.26);
+  --adm-accent-fg-light: #c2410c;
+  --adm-accent-fg-dark: #fdba74;
+  --adm-accent-hero-line: #fb923c;
+  --adm-accent-hero-bar: #f97316;
+  --adm-accent-hero-bar-active: #fdba74;
+}
+
+/* Rose Midnight — #be123c + #ffffff = 6.10:1 (refined crimson rose) */
+html[data-admin-palette="rose_midnight"] .admin-console {
+  --adm-accent-fill: #be123c;
+  --adm-accent-fill-hover: #9f1239;
+  --adm-accent-ink: #ffffff;
+  --adm-accent-soft: rgba(190, 18, 60, 0.09);
+  --adm-accent-stroke: rgba(190, 18, 60, 0.26);
+  --adm-accent-fg-light: #be123c;
+  --adm-accent-fg-dark: #fda4af;
+  --adm-accent-hero-line: #fb7185;
+  --adm-accent-hero-bar: #f43f5e;
+  --adm-accent-hero-bar-active: #fda4af;
+}
+
+/* Override user custom accent specificity when user explicitly overrides admin palette */
+html[data-theme-source="user"][data-theme-accent="galaxy_blue"] .admin-console {
+  --adm-accent-fill: #2563eb;
+  --adm-accent-fill-hover: #1d4ed8;
+  --adm-accent-ink: #ffffff;
+  --adm-accent-soft: rgba(37, 99, 235, 0.09);
+  --adm-accent-stroke: rgba(37, 99, 235, 0.26);
+  --adm-accent-fg-light: #1d4ed8;
+  --adm-accent-fg-dark: #93c5fd;
+  --adm-accent-hero-line: #60a5fa;
+  --adm-accent-hero-bar: #3b82f6;
+  --adm-accent-hero-bar-active: #93c5fd;
+}
+
+html[data-theme-source="user"][data-theme-accent="emerald_green"] .admin-console {
+  --adm-accent-fill: #047857;
+  --adm-accent-fill-hover: #065f46;
+  --adm-accent-ink: #ffffff;
+  --adm-accent-soft: rgba(4, 120, 87, 0.1);
+  --adm-accent-stroke: rgba(4, 120, 87, 0.28);
+  --adm-accent-fg-light: #047857;
+  --adm-accent-fg-dark: #6ee7b7;
+  --adm-accent-hero-line: #34d399;
+  --adm-accent-hero-bar: #10b981;
+  --adm-accent-hero-bar-active: #6ee7b7;
+}
+
+html[data-theme-source="user"][data-theme-accent="cyber_orange"] .admin-console {
+  --adm-accent-fill: #c2410c;
+  --adm-accent-fill-hover: #9a3412;
+  --adm-accent-ink: #ffffff;
+  --adm-accent-soft: rgba(194, 65, 12, 0.09);
+  --adm-accent-stroke: rgba(194, 65, 12, 0.26);
+  --adm-accent-fg-light: #c2410c;
+  --adm-accent-fg-dark: #fdba74;
+  --adm-accent-hero-line: #fb923c;
+  --adm-accent-hero-bar: #f97316;
+  --adm-accent-hero-bar-active: #fdba74;
+}
+
+/* Admin Matte Graphite Dark Mode */
+html.dark .admin-console {
+  --adm-bg-canvas: var(--adm-p-navy-950);
+  --adm-bg-surface: var(--adm-p-graphite-900);
+  --adm-bg-subtle: var(--adm-p-graphite-850);
+  --adm-bg-hover: #1b2230;
+  --surface-hover: var(--adm-bg-hover);
+  --adm-bg-header: rgba(18, 22, 31, 0.94);
+  --adm-border: var(--adm-p-graphite-800);
+  --adm-border-strong: var(--adm-p-graphite-700);
+
+  --adm-text-primary: var(--adm-p-slate-100);
+  --adm-text-secondary: var(--adm-p-slate-300);
+  --adm-text-muted: var(--adm-p-slate-400);
+
+  --accent-soft-bg: color-mix(in srgb, var(--adm-accent-fill) 18%, transparent);
+  --accent-border: color-mix(in srgb, var(--adm-accent-fill) 42%, transparent);
+  --accent-text: var(--adm-accent-fg-dark, #93c5fd);
+  --adm-accent-soft: var(--accent-soft-bg);
+  --adm-accent-border: var(--accent-border);
+  --adm-accent-text: var(--accent-text);
+
+  --adm-success: var(--adm-p-emerald-500);
+  --adm-success-soft: rgba(16, 185, 129, 0.14);
+  --adm-success-border: rgba(16, 185, 129, 0.3);
+  --adm-success-text: var(--adm-p-emerald-400);
+
+  --adm-warning: var(--adm-p-amber-500);
+  --adm-warning-soft: rgba(245, 158, 11, 0.14);
+  --adm-warning-border: rgba(245, 158, 11, 0.32);
+  --adm-warning-text: var(--adm-p-amber-400);
+
+  --adm-danger: var(--adm-p-red-500);
+  --adm-danger-soft: rgba(239, 68, 68, 0.14);
+  --adm-danger-border: rgba(239, 68, 68, 0.32);
+  --adm-danger-text: var(--adm-p-red-400);
+
+  --adm-hero-surface: #0e1420;
+  --adm-hero-grid: #1a2333;
+  --adm-hero-border: #1f2a3d;
+  --adm-hero-control: #151e2e;
+  --adm-hero-tooltip-bg: #070a10;
+
+  --adm-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --adm-shadow-popover: 0 14px 32px -8px rgba(0, 0, 0, 0.52);
+  --adm-shadow-modal: 0 28px 70px -16px rgba(0, 0, 0, 0.68);
+  --adm-overlay: rgba(2, 6, 16, 0.7);
+}
+
+/* Layer 3: Scoped Component Utilities */
+.admin-console .adm-card {
+  background-color: var(--adm-bg-surface);
+  border: 1px solid var(--adm-border);
+  border-radius: 0.875rem;
+  box-shadow: var(--adm-shadow-sm);
+}
+
+.admin-console .adm-card-hero {
+  background-color: var(--adm-hero-surface);
+  border: 1px solid var(--adm-hero-border);
+  border-radius: 0.875rem;
+  color: var(--adm-hero-text);
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* Primary matte button (used by topbar, sidebar, overview, AND legacy .btn-3d inside /admin) */
+.admin-console .adm-btn-primary,
+.admin-console .btn-3d {
+  background-image: none;
+  background-color: var(--accent-primary);
+  color: var(--accent-on-primary);
+  border: 1px solid transparent;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+  transform: none;
+  filter: none;
+  transition: background-color 150ms ease, transform 120ms ease;
+}
+.admin-console .adm-btn-primary:hover:not(:disabled),
+.admin-console .btn-3d:hover:not(:disabled) {
+  background-color: var(--accent-primary-hover);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+  transform: none;
+  filter: none;
+}
+.admin-console .adm-btn-primary:active:not(:disabled),
+.admin-console .btn-3d:active:not(:disabled) {
+  transform: scale(0.985);
+  box-shadow: none;
+}
+
+.admin-console .adm-btn-secondary {
+  background-color: var(--adm-bg-surface);
+  color: var(--adm-text-secondary);
+  border: 1px solid var(--adm-border-strong);
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.admin-console .adm-btn-secondary:hover:not(:disabled) {
+  background-color: var(--adm-bg-hover);
+  color: var(--adm-text-primary);
+}
+
+.admin-console .adm-input {
+  background-color: var(--adm-bg-subtle);
+  color: var(--adm-text-primary);
+  border: 1px solid var(--adm-border);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.admin-console .adm-input::placeholder {
+  color: var(--adm-text-muted);
+}
+.admin-console .adm-input:focus {
+  outline: none;
+  background-color: var(--adm-bg-surface);
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px var(--accent-soft-bg);
+}
+
+.admin-console .adm-table-head {
+  background-color: var(--adm-bg-subtle);
+  color: var(--adm-text-muted);
+  border-bottom: 1px solid var(--adm-border);
+}
+
+.admin-console .adm-table-row {
+  border-bottom: 1px solid var(--adm-border);
+  transition: background-color 120ms ease;
+}
+.admin-console .adm-table-row:last-child {
+  border-bottom: none;
+}
+.admin-console .adm-table-row:hover {
+  background-color: var(--adm-bg-hover);
+}
+
+.admin-console .adm-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-console .adm-badge-success {
+  background-color: var(--adm-success-soft);
+  border: 1px solid var(--adm-success-border);
+  color: var(--adm-success-text);
+}
+.admin-console .adm-badge-warning {
+  background-color: var(--adm-warning-soft);
+  border: 1px solid var(--adm-warning-border);
+  color: var(--adm-warning-text);
+}
+.admin-console .adm-badge-danger {
+  background-color: var(--adm-danger-soft);
+  border: 1px solid var(--adm-danger-border);
+  color: var(--adm-danger-text);
+}
+.admin-console .adm-badge-accent {
+  background-color: var(--accent-soft-bg);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-text);
+}
+.admin-console .adm-badge-neutral {
+  background-color: var(--adm-bg-subtle);
+  border: 1px solid var(--adm-border);
+  color: var(--adm-text-secondary);
+}
+
+.admin-console :is(a, button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+/* Custom sleek scrollbar inside admin console */
+.admin-console ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.admin-console ::-webkit-scrollbar-track {
+  background: transparent;
+}
+.admin-console ::-webkit-scrollbar-thumb {
+  background: var(--adm-border-strong);
+  border-radius: 9999px;
+}
+.admin-console ::-webkit-scrollbar-thumb:hover {
+  background: var(--adm-text-muted);
+}
+
+/* Normalize child legacy admin tab panels inside the matte-enterprise canvas */
+.admin-console .adm-module-surface > div,
+.admin-console .adm-module-surface > form {
+  background-color: var(--adm-bg-surface);
+  border-color: var(--adm-border);
+}
+
+/* Matte accent normalization for legacy sub-page links & inputs inside .admin-console */
+.admin-console .adm-module-surface :is(input, select, textarea) {
+  border-color: var(--adm-border);
+}
+.admin-console .adm-module-surface :is(input, select, textarea):focus {
+  outline: none;
+  border-color: var(--accent-primary);
+}
+
+

@@ -177,14 +177,14 @@ export function AdminLiveNotificationTab() {
               onClick={() => setIsActive((prev) => !prev)}
               className={`relative inline-flex h-7 w-14 shrink-0 items-center rounded-full border transition-colors px-1 ${
                 isActive
-                  ? "border-emerald-500 bg-emerald-600 justify-end"
+                  ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] justify-end"
                   : "border-slate-400 dark:border-slate-700 bg-slate-300 dark:bg-slate-800 justify-start"
               }`}
             >
               <span className="sr-only">فعال‌سازی نوتیفیکیشن زنده</span>
               <span
                 className={`flex h-5 w-5 items-center justify-center rounded-full bg-white text-[9px] font-black shadow ${
-                  isActive ? "text-emerald-700" : "text-slate-600"
+                  isActive ? "text-[var(--accent-text)]" : "text-slate-600"
                 }`}
               >
                 {isActive ? "✓" : "×"}

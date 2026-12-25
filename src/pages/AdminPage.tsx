@@ -66,11 +66,37 @@ import { AdminDepartmentsTab } from "../components/admin/AdminDepartmentsTab";
 import { AdminInstructorsTab } from "../components/admin/AdminInstructorsTab";
 import { AdminNewsTab } from "../components/admin/AdminNewsTab";
 import { AdminLiveNotificationTab } from "../components/admin/AdminLiveNotificationTab";
-import { AdminSupabaseSyncBanner } from "../components/admin/AdminSupabaseSyncBanner";
-import { AdminAnalyticsSection } from "../components/admin/AdminAnalyticsSection";
 import { AdminChallengesTab } from "../components/admin/AdminChallengesTab";
 import { AdminLearningPathsTab } from "../components/admin/AdminLearningPathsTab";
 import { AdminGraduatesTab } from "../components/admin/AdminGraduatesTab";
+import {
+  AdminSidebar,
+  type AdminNavItem,
+  type AdminTab,
+} from "../components/admin/AdminSidebar";
+import { AdminTopbar } from "../components/admin/AdminTopbar";
+import { AdminSqlModal } from "../components/admin/AdminSqlModal";
+import { AdminOverviewBento } from "../components/admin/AdminOverviewBento";
+import {
+  buildCsvContent,
+  type OnlineSnapshotPoint,
+} from "../lib/adminAnalytics";
+import {
+  fetchOnlineSnapshots,
+  getCurrentOnlineEntries,
+  recordOnlineSnapshot,
+  subscribeOnlinePresence,
+  type OnlinePresenceEntry,
+} from "../lib/presenceTracker";
+import {
+  SUPABASE_ADMIN_SYNC_EVENT,
+  getSupabaseAdminSyncStatus,
+  type SupabaseSyncStatus,
+} from "../lib/supabaseAdminSync";
+import {
+  fetchAllSupabaseOrders,
+  mapSupabaseOrderToOrderRecord,
+} from "../lib/supabaseStore";
 import {
   deleteSupabaseCourseReview,
   updateSupabaseCourseReviewStatus,
@@ -85,23 +111,9 @@ import {
   isAdminIdentity,
   isUserBannedRecord,
 } from "../lib/accessControl";
-
-type AdminTab =
-  | "overview"
-  | "courses"
-  | "media"
-  | "categories"
-  | "roadmaps"
-  | "graduates"
-  | "instructors"
-  | "challenges"
-  | "news"
-  | "notification"
-  | "orders"
-  | "reviews"
-  | "coupons"
-  | "users"
-  | "settings";
+import { useUserPreferences } from "../context/UserPreferencesContext";
+import { getAdminDictionary } from "../lib/adminI18n";
+import { SettingsDrawer } from "../components/layout/SettingsDrawer";
 
 interface AdminUserRow extends PublicUser {
   enrolledCourseIds: string[];
@@ -134,6 +146,8 @@ interface CourseFormState {
 export function AdminPage() {
   const { user, categories, refreshBootstrap, refreshAuthUser, isAuthLoading } =
     useAuth();
+  const { language, isRtl } = useUserPreferences();
+  const t = getAdminDictionary(language);
   const isAdmin = user?.role === "ADMIN";
   const isApprovedInstructor =
     user?.role === "INSTRUCTOR" &&
@@ -203,6 +217,109 @@ export function AdminPage() {
   const [grantCourseMap, setGrantCourseMap] = useState<Record<string, string>>(
     {}
   );
+
+  // App-Shell UI State
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [settingsDrawerOpen, setSettingsDrawerOpen] = useState(false);
+  const [globalDrawerSearch, setGlobalDrawerSearch] = useState("");
+  const [sqlModalOpen, setSqlModalOpen] = useState(false);
+
+  // Live Supabase Sync Status & Real-Time Presence
+  const [supabaseStatus, setSupabaseStatus] = useState<SupabaseSyncStatus>(() =>
+    getSupabaseAdminSyncStatus()
+  );
+  const [onlineEntries, setOnlineEntries] = useState<OnlinePresenceEntry[]>(() =>
+    getCurrentOnlineEntries()
+  );
+  const [onlineSnapshots, setOnlineSnapshots] = useState<OnlineSnapshotPoint[]>(
+    []
+  );
+  const [liveOverviewOrders, setLiveOverviewOrders] = useState<OrderRecord[]>(
+    []
+  );
+
+  useEffect(() => {
+    const handler = (ev: Event) => {
+      const detail = (ev as CustomEvent<SupabaseSyncStatus>).detail;
+      setSupabaseStatus(detail || getSupabaseAdminSyncStatus());
+    };
+    window.addEventListener(SUPABASE_ADMIN_SYNC_EVENT, handler);
+    setSupabaseStatus(getSupabaseAdminSyncStatus());
+    return () => {
+      window.removeEventListener(SUPABASE_ADMIN_SYNC_EVENT, handler);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let mounted = true;
+    const unsub = subscribeOnlinePresence((entries) => {
+      if (mounted) setOnlineEntries(entries);
+    });
+
+    const loadAndRecord = async () => {
+      const existing = await fetchOnlineSnapshots(16);
+      const currentCount = Math.max(1, getCurrentOnlineEntries().length);
+      if (!mounted) return;
+      if (existing.length === 0) {
+        const firstPoint = await recordOnlineSnapshot(currentCount);
+        if (mounted) setOnlineSnapshots([firstPoint]);
+      } else {
+        setOnlineSnapshots(existing);
+        const last = existing[existing.length - 1];
+        const ageMs = Date.now() - new Date(last.recordedAt).getTime();
+        if (ageMs > 60_000 || last.onlineCount !== currentCount) {
+          const point = await recordOnlineSnapshot(currentCount);
+          if (mounted) setOnlineSnapshots((prev) => [...prev, point].slice(-16));
+        }
+      }
+    };
+
+    void loadAndRecord();
+    const timer = window.setInterval(async () => {
+      const count = Math.max(1, getCurrentOnlineEntries().length);
+      const point = await recordOnlineSnapshot(count);
+      if (mounted) {
+        setOnlineSnapshots((prev) => [...prev, point].slice(-16));
+      }
+    }, 60_000);
+
+    return () => {
+      mounted = false;
+      unsub();
+      window.clearInterval(timer);
+    };
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let active = true;
+    const syncOrders = async () => {
+      try {
+        const res = await fetchAllSupabaseOrders();
+        if (active && res.ok && res.data.length > 0) {
+          setLiveOverviewOrders(
+            res.data.map((row) => mapSupabaseOrderToOrderRecord(row, []))
+          );
+        }
+      } catch {
+        // Fallback to allOrders loaded via API
+      }
+    };
+    void syncOrders();
+    const onRealtime = (ev: Event) => {
+      const detail = (ev as CustomEvent<RealtimeSyncEventDetail>).detail;
+      if (!detail || detail.table === "orders") {
+        void syncOrders();
+      }
+    };
+    window.addEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
+    return () => {
+      active = false;
+      window.removeEventListener(CODEACADEMY_REALTIME_EVENT, onRealtime);
+    };
+  }, [isAdmin]);
 
   const hasLoadedOnceRef = React.useRef(false);
 
@@ -343,44 +460,90 @@ export function AdminPage() {
   }, [user, isAdmin, isApprovedInstructor, refreshAuthUser]);
 
   if (isAuthLoading) {
-    return <AuthLoadingGate message="در حال بررسی سطح دسترسی مدیریت..." />;
+    return (
+      <div
+        dir={isRtl ? "rtl" : "ltr"}
+        className="admin-console min-h-screen flex items-center justify-center p-6"
+      >
+        <AuthLoadingGate message={t.gate.loading} />
+      </div>
+    );
   }
 
   if (!user || (!isAdmin && !isApprovedInstructor)) {
     return (
-      <div className="mx-auto max-w-xl px-4 py-16 text-center">
-        <div className="rounded-2xl border border-slate-300 dark:border-rose-500/30 bg-[#E9EFF6] dark:bg-slate-900 p-8 space-y-4 shadow-xl">
+      <div
+        dir={isRtl ? "rtl" : "ltr"}
+        className="admin-console min-h-screen flex items-center justify-center px-4 py-16"
+      >
+        <div className="adm-card w-full max-w-md p-8 text-center space-y-4">
           {isPendingInstructor ? (
             <>
-              <Clock className="mx-auto h-10 w-10 text-amber-500" />
-              <h1 className="text-lg font-black text-slate-900 dark:text-white">
-                حساب مدرسی شما در انتظار تایید مدیریت است
+              <div
+                className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl"
+                style={{
+                  backgroundColor: "var(--adm-warning-soft)",
+                  color: "var(--adm-warning-text)",
+                }}
+              >
+                <Clock className="h-6 w-6" />
+              </div>
+              <h1
+                className="text-lg font-black"
+                style={{ color: "var(--adm-text-primary)" }}
+              >
+                {t.gate.pendingTitle}
               </h1>
-              <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                درخواست ثبت‌نام مدرس شما ثبت شده است. بلافاصله پس از تایید مدیر سیستم، دسترسی ایجاد دوره و آپلود ویدیو و فایل در همین صفحه برای شما باز می‌شود.
+              <p
+                className="text-xs leading-relaxed"
+                style={{ color: "var(--adm-text-secondary)" }}
+              >
+                {t.gate.pendingDesc}
               </p>
               <Link
                 href="/dashboard"
-                className="btn-3d inline-block rounded-xl px-6 py-3 text-xs font-bold"
+                className="adm-btn-primary inline-flex min-h-[44px] items-center justify-center rounded-xl px-6 py-2.5 text-xs font-bold"
               >
-                بازگشت به پنل کاربری
+                {t.gate.backDashboard}
               </Link>
             </>
           ) : (
             <>
-              <ShieldAlert className="mx-auto h-10 w-10 text-rose-500" />
-              <h1 className="text-lg font-black text-slate-900 dark:text-white">
-                دسترسی محدود به مدیر سیستم و مدرسین تاییدشده
-              </h1>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                برای دسترسی به کنسول مدیریت یا پنل انتشار دوره باید با حساب مدیر یا مدرس تاییدشده وارد شوید.
-              </p>
-              <Link
-                href="/auth/login?redirect=/admin"
-                className="btn-3d inline-block rounded-xl px-6 py-3 text-xs font-bold"
+              <div
+                className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl"
+                style={{
+                  backgroundColor: "var(--adm-danger-soft)",
+                  color: "var(--adm-danger-text)",
+                }}
               >
-                ورود با حساب مدیر / مدرس
-              </Link>
+                <ShieldAlert className="h-6 w-6" />
+              </div>
+              <h1
+                className="text-lg font-black"
+                style={{ color: "var(--adm-text-primary)" }}
+              >
+                {t.gate.restrictedTitle}
+              </h1>
+              <p
+                className="text-xs leading-relaxed"
+                style={{ color: "var(--adm-text-secondary)" }}
+              >
+                {t.gate.restrictedDesc}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <Link
+                  href="/auth/login?redirect=/admin"
+                  className="adm-btn-primary inline-flex min-h-[44px] items-center justify-center rounded-xl px-6 py-2.5 text-xs font-bold"
+                >
+                  {t.gate.loginCta}
+                </Link>
+                <Link
+                  href="/"
+                  className="adm-btn-secondary inline-flex min-h-[44px] items-center justify-center rounded-xl px-5 py-2.5 text-xs font-bold"
+                >
+                  {t.gate.backSite}
+                </Link>
+              </div>
             </>
           )}
         </div>
@@ -793,37 +956,110 @@ export function AdminPage() {
     }
   };
 
-  const navTabs: Array<{
-    id: AdminTab;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    adminOnly?: boolean;
-  }> = [
-    { id: "overview", label: "نمای کلی", icon: LayoutDashboard, adminOnly: true },
-    { id: "courses", label: "دوره‌ها و قیمت‌گذاری", icon: BookOpen },
-    { id: "media", label: "ویدیو و فایل‌ها", icon: Film },
-    { id: "categories", label: "دپارتمان‌ها", icon: FolderTree, adminOnly: true },
-    { id: "roadmaps", label: "مسیرهای یادگیری", icon: Compass, adminOnly: true },
-    { id: "graduates", label: "فارغ‌التحصیلان", icon: GraduationCap, adminOnly: true },
+  const navTabs: AdminNavItem[] = [
     {
-      id: "instructors",
-      label: "تأیید مدرسین و محتوا",
+      id: "overview",
+      label: t.tabs.overview,
+      icon: LayoutDashboard,
+      adminOnly: true,
+      group: "main",
+    },
+    {
+      id: "courses",
+      label: t.tabs.courses,
+      icon: BookOpen,
+      group: "content",
+    },
+    {
+      id: "media",
+      label: t.tabs.media,
+      icon: Film,
+      group: "content",
+    },
+    {
+      id: "categories",
+      label: t.tabs.categories,
+      icon: FolderTree,
+      adminOnly: true,
+      group: "content",
+    },
+    {
+      id: "roadmaps",
+      label: t.tabs.roadmaps,
+      icon: Compass,
+      adminOnly: true,
+      group: "content",
+    },
+    {
+      id: "graduates",
+      label: t.tabs.graduates,
       icon: GraduationCap,
       adminOnly: true,
+      group: "content",
     },
-    { id: "news", label: "اخبار برنامه‌نویسی", icon: Newspaper, adminOnly: true },
-    { id: "challenges", label: "چالش‌های روزانه", icon: Trophy, adminOnly: true },
+    {
+      id: "instructors",
+      label: t.tabs.instructors,
+      icon: GraduationCap,
+      adminOnly: true,
+      group: "content",
+    },
+    {
+      id: "news",
+      label: t.tabs.news,
+      icon: Newspaper,
+      adminOnly: true,
+      group: "content",
+    },
+    {
+      id: "challenges",
+      label: t.tabs.challenges,
+      icon: Trophy,
+      adminOnly: true,
+      group: "content",
+    },
+    {
+      id: "orders",
+      label: t.tabs.orders,
+      icon: Receipt,
+      adminOnly: true,
+      group: "sales",
+    },
+    {
+      id: "users",
+      label: t.tabs.users,
+      icon: Users,
+      adminOnly: true,
+      group: "sales",
+    },
+    {
+      id: "coupons",
+      label: t.tabs.coupons,
+      icon: Tag,
+      adminOnly: true,
+      group: "sales",
+    },
+    {
+      id: "reviews",
+      label: t.tabs.reviews,
+      icon: MessageSquare,
+      adminOnly: true,
+      group: "sales",
+    },
     {
       id: "notification",
-      label: "نوتیفیکیشن زنده / بنر تخفیف",
+      label: t.tabs.notification,
       icon: Bell,
       adminOnly: true,
+      group: "sales",
     },
-    { id: "orders", label: "سفارش‌ها", icon: Receipt, adminOnly: true },
-    { id: "reviews", label: "دیدگاه‌ها", icon: MessageSquare, adminOnly: true },
-    { id: "coupons", label: "کدهای تخفیف", icon: Tag, adminOnly: true },
-    { id: "users", label: "کاربران", icon: Users, adminOnly: true },
-    { id: "settings", label: "تنظیمات پلتفرم", icon: Settings, adminOnly: true },
+    {
+      id: "settings",
+      label: t.tabs.settings,
+      icon: Settings,
+      adminOnly: true,
+      group: "system",
+    },
   ];
 
   const pendingReviewsCount = reviews.filter(
@@ -834,247 +1070,190 @@ export function AdminPage() {
     ? navTabs
     : navTabs.filter((t) => !t.adminOnly);
 
+  const activeTabItem =
+    visibleTabs.find((t) => t.id === activeTab) || visibleTabs[0];
+
+  const overviewOrdersSource =
+    liveOverviewOrders.length > 0 ? liveOverviewOrders : allOrders;
+
+  const canExportCsv =
+    isAdmin &&
+    (activeTab === "overview" ||
+      activeTab === "orders" ||
+      activeTab === "courses" ||
+      activeTab === "users" ||
+      activeTab === "reviews");
+
+  const handleExportCsv = () => {
+    let filename = "codeacademy-export.csv";
+    let csv = "";
+    if (activeTab === "orders" || activeTab === "overview") {
+      filename = `codeacademy-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+      csv = buildCsvContent(
+        ["شماره سفارش", "نام خریدار", "ایمیل", "مبلغ نهایی", "وضعیت", "تاریخ"],
+        overviewOrdersSource.map((o) => [
+          o.orderNumber,
+          o.userName || "",
+          o.userEmail,
+          o.finalAmount,
+          o.status,
+          o.createdAt,
+        ])
+      );
+    } else if (activeTab === "courses") {
+      filename = `codeacademy-courses-${new Date().toISOString().slice(0, 10)}.csv`;
+      csv = buildCsvContent(
+        ["شناسه", "عنوان دوره", "مدرس", "قیمت", "تخفیف", "تعداد دانشجو", "منتشرشده"],
+        courses.map((c) => [
+          c.id,
+          c.title,
+          c.instructorName,
+          c.price,
+          c.discountPrice ?? "",
+          c.studentsCount ?? 0,
+          c.isPublished ? "بله" : "خیر",
+        ])
+      );
+    } else if (activeTab === "users") {
+      filename = `codeacademy-users-${new Date().toISOString().slice(0, 10)}.csv`;
+      csv = buildCsvContent(
+        ["نام", "ایمیل", "نام کاربری", "نقش", "تعداد سفارش", "تاریخ عضویت"],
+        users.map((u) => [
+          u.name,
+          u.email || "",
+          u.username || "",
+          u.role,
+          u.ordersCount,
+          u.createdAt,
+        ])
+      );
+    } else if (activeTab === "reviews") {
+      filename = `codeacademy-reviews-${new Date().toISOString().slice(0, 10)}.csv`;
+      csv = buildCsvContent(
+        ["نویسنده", "دوره", "امتیاز", "متن دیدگاه", "وضعیت", "تاریخ"],
+        reviews.map((r) => [
+          r.userName,
+          r.courseTitle || "",
+          r.rating,
+          r.comment,
+          r.status,
+          r.createdAt,
+        ])
+      );
+    }
+
+    if (!csv) return;
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast.success(t.csvDoneToast);
+  };
+
   return (
-    <div className="w-full max-w-[1840px] mx-auto px-5 py-10 sm:px-8 lg:px-12 space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-300 dark:border-slate-800 pb-6">
-        <div>
-          <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
-            {isAdmin ? "کنسول مدیریت جامع (Super Admin)" : "پنل اختصاصی مدرس تاییدشده"}
-          </span>
-          <h1 className="mt-1 text-2xl font-black text-slate-900 dark:text-white">
-            {isAdmin ? "مدیریت پلتفرم کدآکادمی" : `پنل تدریس · ${user.name}`}
-          </h1>
-        </div>
-        <button
-          type="button"
-          onClick={openNewCourseModal}
-          className="btn-3d inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold whitespace-nowrap self-start sm:self-auto"
-        >
-          <Plus className="h-4 w-4" />
-          <span>افزودن دوره جدید</span>
-        </button>
-      </div>
+    <div dir={isRtl ? "rtl" : "ltr"} className="admin-console min-h-screen w-full">
+      <AdminSidebar
+        items={visibleTabs}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        isAdmin={isAdmin}
+        pendingModerationCount={pendingModerationCount}
+        pendingReviewsCount={pendingReviewsCount}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+        mobileOpen={mobileDrawerOpen}
+        onCloseMobile={() => setMobileDrawerOpen(false)}
+        supabaseStatus={supabaseStatus}
+        onOpenSqlModal={() => setSqlModalOpen(true)}
+      />
 
-      {isAdmin ? (
-        <AdminSupabaseSyncBanner />
-      ) : (
-        <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs text-amber-900 dark:text-amber-200">
-          <Clock className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-          <span>
-            در پنل مدرس، هر دوره جدید، ویرایش یا آپلود ویدیو ابتدا با وضعیت{" "}
-            <strong>«در انتظار تأیید مدیر»</strong> ثبت می‌شود و پس از بررسی و تأیید مدیر کل به‌صورت عمومی در سایت منتشر خواهد شد.
-          </span>
-        </div>
-      )}
+      <div
+        className={`flex min-h-screen flex-col transition-[padding] duration-200 ease-out ${
+          sidebarCollapsed ? "lg:ps-[76px]" : "lg:ps-[260px]"
+        }`}
+      >
+        <AdminTopbar
+          activeTitle={
+            activeTabItem?.label ||
+            (isAdmin
+              ? `${t.brandName} · ${t.consoleBreadcrumb}`
+              : `${t.instructorBreadcrumb} · ${user.name}`)
+          }
+          onOpenMobileDrawer={() => setMobileDrawerOpen(true)}
+          globalMenuOpen={settingsDrawerOpen}
+          onToggleGlobalMenu={() => setSettingsDrawerOpen((prev) => !prev)}
+          onlineCount={onlineEntries.length}
+          isAdmin={isAdmin}
+          adminName={user.name}
+          onAddCourse={openNewCourseModal}
+          canExportCsv={canExportCsv}
+          onExportCsv={handleExportCsv}
+          navItems={visibleTabs}
+          courses={courses}
+          orders={overviewOrdersSource}
+          users={users}
+          onNavigateTab={setActiveTab}
+        />
 
-      {/* Navigation Tabs */}
-      <div className="flex flex-wrap gap-2">
-        {visibleTabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          const showPendingBadge =
-            (tab.id === "instructors" && pendingModerationCount > 0) ||
-            (tab.id === "reviews" && pendingReviewsCount > 0);
-          const badgeCount =
-            tab.id === "reviews" ? pendingReviewsCount : pendingModerationCount;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              data-testid={`admin-tab-${tab.id}`}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-bold transition-colors whitespace-nowrap ${
-                active
-                  ? "bg-[var(--accent-600)] text-white shadow-sm"
-                  : "border border-slate-300 dark:border-slate-800 bg-[#E9EFF6] dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-[#DFE7F2] dark:hover:bg-slate-800"
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              <span>{tab.label}</span>
-              {showPendingBadge && (
-                <span
-                  data-testid={
-                    tab.id === "reviews"
-                      ? "reviews-pending-badge"
-                      : "moderation-pending-badge"
-                  }
-                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-black tabular-nums ${
-                    active
-                      ? "bg-white text-rose-600"
-                      : "bg-rose-500 text-white"
-                  }`}
-                >
-                  {toPersianDigits(badgeCount)}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+        <SettingsDrawer
+          open={settingsDrawerOpen}
+          onClose={() => setSettingsDrawerOpen(false)}
+          searchQuery={globalDrawerSearch}
+          onSearchQueryChange={setGlobalDrawerSearch}
+        />
 
-      {loading &&
-      !["settings", "graduates", "notification"].includes(activeTab) ? (
-        <div className="h-64 rounded-2xl border border-slate-300 dark:border-slate-800 bg-[#E2E8F0] dark:bg-slate-900/50 animate-pulse" />
-      ) : (
-        <>
-          {/* 1. OVERVIEW */}
-          {activeTab === "overview" && isAdmin && (
-            <div className="space-y-8">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 tabular-nums">
-                <div className="rounded-2xl border border-slate-300 dark:border-slate-800 bg-[#E9EFF6] dark:bg-slate-900/75 p-5">
-                  <div className="text-xs text-slate-600 dark:text-slate-400">
-                    درآمد کل تاییدشده
-                  </div>
-                  <div className="mt-2 text-xl font-black text-emerald-700 dark:text-emerald-400">
-                    {formatToman(stats.totalRevenue)}
-                  </div>
-                  <div className="mt-1 text-[11px] text-slate-500">
-                    این ماه: {formatToman(stats.monthlyRevenue)}
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-slate-300 dark:border-slate-800 bg-[#E9EFF6] dark:bg-slate-900/75 p-5">
-                  <div className="text-xs text-slate-600 dark:text-slate-400">
-                    تعداد سفارش‌ها
-                  </div>
-                  <div className="mt-2 text-xl font-black text-slate-900 dark:text-white">
-                    {toPersianDigits(stats.completedOrdersCount)} موفق
-                  </div>
-                  <div className="mt-1 text-[11px] text-slate-500">
-                    از کل {toPersianDigits(stats.totalOrdersCount)} سفارش
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-slate-300 dark:border-slate-800 bg-[#E9EFF6] dark:bg-slate-900/75 p-5">
-                  <div className="text-xs text-slate-600 dark:text-slate-400">
-                    کاربران پلتفرم
-                  </div>
-                  <div className="mt-2 text-xl font-black text-[var(--accent-700)] dark:text-[var(--accent-400)]">
-                    {toPersianDigits(stats.totalUsers)} کاربر
-                  </div>
-                  <div className="mt-1 text-[11px] text-slate-500">
-                    {toPersianDigits(stats.totalStudents)} دانشجو ·{" "}
-                    {toPersianDigits(stats.totalInstructors)} مدرس
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-slate-300 dark:border-slate-800 bg-[#E9EFF6] dark:bg-slate-900/75 p-5">
-                  <div className="text-xs text-slate-600 dark:text-slate-400">
-                    دوره‌ها و ثبت‌نام‌ها
-                  </div>
-                  <div className="mt-2 text-xl font-black text-slate-900 dark:text-white">
-                    {toPersianDigits(stats.publishedCourses)} از{" "}
-                    {toPersianDigits(stats.totalCourses)} دوره
-                  </div>
-                  <div className="mt-1 text-[11px] text-slate-500">
-                    {toPersianDigits(stats.totalEnrollments)} دسترسی فعال
-                  </div>
-                </div>
-              </div>
-
-              {/* REAL SALES REVENUE & ONLINE USERS ANALYTICS */}
-              <AdminAnalyticsSection orders={allOrders} />
-
-              <div className="overflow-x-auto rounded-2xl border border-slate-300 dark:border-slate-800 bg-[#E9EFF6] dark:bg-slate-900/70">
-                <div className="border-b border-slate-300 dark:border-slate-800 px-5 py-3.5 text-sm font-black text-slate-900 dark:text-white">
-                  آخرین سفارش‌ها و تراکنش‌ها
-                </div>
-                <table className="w-full text-right text-xs">
-                  <thead className="border-b border-slate-300 dark:border-slate-800 bg-[#DFE7F2] dark:bg-slate-950/60 text-slate-700 dark:text-slate-400">
-                    <tr>
-                      <th className="px-4 py-3">شماره سفارش</th>
-                      <th className="px-4 py-3">کاربر</th>
-                      <th className="px-4 py-3">تاریخ</th>
-                      <th className="px-4 py-3">مبلغ نهایی</th>
-                      <th className="px-4 py-3">کد پیگیری</th>
-                      <th className="px-4 py-3">وضعیت</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-300/70 dark:divide-slate-800/70 tabular-nums">
-                    {recentOrders.map((ord) => (
-                      <tr
-                        key={ord.id}
-                        className="hover:bg-[#DFE7F2]/60 dark:hover:bg-slate-800/30"
-                      >
-                        <td className="px-4 py-3 font-mono font-bold text-slate-900 dark:text-white">
-                          {ord.orderNumber}
-                        </td>
-                        <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
-                          {ord.userName}
-                        </td>
-                        <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
-                          {formatPersianDate(ord.createdAt)}
-                        </td>
-                        <td className="px-4 py-3 font-bold text-emerald-700 dark:text-emerald-400">
-                          {formatToman(ord.finalAmount)}
-                        </td>
-                        <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">
-                          {ord.paymentRef || "—"}
-                        </td>
-                        <td className="px-4 py-3 font-bold">
-                          <span
-                            className={
-                              ord.status === "COMPLETED"
-                                ? "text-emerald-700 dark:text-emerald-400"
-                                : ord.status === "FAILED"
-                                ? "text-rose-600 dark:text-rose-400"
-                                : "text-amber-700 dark:text-amber-400"
-                            }
-                          >
-                            {ord.status === "COMPLETED"
-                              ? "موفق"
-                              : ord.status === "FAILED"
-                              ? "ناموفق"
-                              : "در انتظار"}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {recentRegistrations.length > 0 && (
-                <div className="overflow-x-auto rounded-2xl border border-slate-300 dark:border-slate-800 bg-[#E9EFF6] dark:bg-slate-900/70">
-                  <div className="border-b border-slate-300 dark:border-slate-800 px-5 py-3.5 text-sm font-black text-slate-900 dark:text-white">
-                    آخرین ثبت‌نام‌ها
-                  </div>
-                  <table className="w-full text-right text-xs">
-                    <thead className="border-b border-slate-300 dark:border-slate-800 bg-[#DFE7F2] dark:bg-slate-950/60 text-slate-700 dark:text-slate-400">
-                      <tr>
-                        <th className="px-4 py-3">نام</th>
-                        <th className="px-4 py-3">ایمیل / شناسه</th>
-                        <th className="px-4 py-3">نقش</th>
-                        <th className="px-4 py-3">تاریخ عضویت</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-300/70 dark:divide-slate-800/70">
-                      {recentRegistrations.map((u) => (
-                        <tr
-                          key={u.id}
-                          className="hover:bg-[#DFE7F2]/60 dark:hover:bg-slate-800/30"
-                        >
-                          <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
-                            {u.name}
-                          </td>
-                          <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">
-                            {u.email || u.phone || u.username}
-                          </td>
-                          <td className="px-4 py-3 text-[var(--accent-700)] dark:text-[var(--accent-400)] font-semibold">
-                            {u.role === "ADMIN"
-                              ? "مدیر"
-                              : u.role === "INSTRUCTOR"
-                              ? "مدرس"
-                              : "دانشجو"}
-                          </td>
-                          <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
-                            {formatPersianDate(u.createdAt)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+        <main className="flex-1 w-full max-w-[1680px] mx-auto px-4 py-5 sm:px-6 sm:py-6 space-y-5">
+          {!isAdmin && (
+            <div className="flex items-start gap-2.5 rounded-xl px-4 py-3 text-xs adm-badge-warning">
+              <Clock className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>
+                {t.instructorNoticePrefix}{" "}
+                <strong>{t.instructorNoticeBold}</strong>{" "}
+                {t.instructorNoticeSuffix}
+              </span>
             </div>
           )}
+
+          {loading &&
+          !["settings", "graduates", "notification"].includes(activeTab) ? (
+            <div
+              className="space-y-5"
+              aria-busy="true"
+              aria-label={t.loadingDataAria}
+            >
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                <div className="xl:col-span-7 h-[340px] adm-card animate-pulse" />
+                <div className="xl:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="h-[160px] adm-card animate-pulse" />
+                  <div className="h-[160px] adm-card animate-pulse" />
+                  <div className="h-[160px] adm-card animate-pulse" />
+                  <div className="h-[160px] adm-card animate-pulse" />
+                </div>
+              </div>
+              <div className="h-72 adm-card animate-pulse" />
+            </div>
+          ) : (
+            <div className="adm-module-surface space-y-5">
+              {/* 1. OVERVIEW */}
+              {activeTab === "overview" && isAdmin && (
+                <AdminOverviewBento
+                  stats={stats}
+                  allOrders={overviewOrdersSource}
+                  recentOrders={recentOrders}
+                  recentRegistrations={recentRegistrations}
+                  courses={courses}
+                  onlineEntries={onlineEntries}
+                  onlineSnapshots={onlineSnapshots}
+                  onViewAllOrders={() => setActiveTab("orders")}
+                  onViewCourses={() => setActiveTab("courses")}
+                  onViewUsers={() => setActiveTab("users")}
+                />
+              )}
 
           {/* 2. COURSES & PRICING / FULL ACCESS / INSTRUCTOR SHARE */}
           {activeTab === "courses" && (
@@ -1772,19 +1951,27 @@ export function AdminPage() {
             </div>
           )}
 
-        </>
-      )}
+            </div>
+          )}
 
-      {/* GRADUATES MANAGER */}
-      {activeTab === "graduates" && isAdmin && <AdminGraduatesTab />}
+          {/* GRADUATES MANAGER */}
+          {activeTab === "graduates" && isAdmin && <AdminGraduatesTab />}
 
-      {/* LIVE NOTIFICATION (SUPABASE SQL) */}
-      {activeTab === "notification" && isAdmin && (
-        <AdminLiveNotificationTab />
-      )}
+          {/* LIVE NOTIFICATION (SUPABASE SQL) */}
+          {activeTab === "notification" && isAdmin && (
+            <AdminLiveNotificationTab />
+          )}
 
-      {/* 8. PLATFORM SETTINGS */}
-      {activeTab === "settings" && isAdmin && <AdminSettingsTab />}
+          {/* 8. PLATFORM SETTINGS */}
+          {activeTab === "settings" && isAdmin && <AdminSettingsTab />}
+        </main>
+      </div>
+
+      <AdminSqlModal
+        open={sqlModalOpen}
+        onClose={() => setSqlModalOpen(false)}
+        status={supabaseStatus}
+      />
 
       {/* COURSE & CURRICULUM BUILDER MODAL */}
       {courseModalOpen && courseForm && (
@@ -2139,7 +2326,7 @@ export function AdminPage() {
                           className="rounded-xl border border-slate-300 dark:border-slate-800 bg-[#E9EFF6] dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white font-mono"
                         />
                       </div>
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-[#E9EFF6] dark:bg-slate-950 px-3 py-1.5 text-[11px] font-bold text-[var(--accent-700)] dark:text-indigo-300 hover:border-[var(--accent-500)]">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft-bg)] px-3 py-1.5 text-[11px] font-bold text-[var(--accent-text)] transition-colors hover:opacity-90">
                         <Upload className="h-3.5 w-3.5" />
                         <span>
                           {uploadingThumbnail
@@ -2315,7 +2502,7 @@ export function AdminPage() {
                           };
                           setCourseForm({ ...courseForm, chapters: next });
                         }}
-                        className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-[11px] text-indigo-300 hover:bg-indigo-600 hover:text-white"
+                        className="rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft-bg)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--accent-text)] transition-colors hover:bg-[var(--accent-primary)] hover:text-[var(--accent-on-primary)]"
                       >
                         + جلسه
                       </button>
